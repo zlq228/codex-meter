@@ -1,0 +1,10 @@
+Codex Meter
+Copyright © 2026 zlq228
+
+欢迎免费下载、安装和使用 Codex Meter，也可以从源码构建供自己使用。
+其他权利保留。分享时请使用项目链接。
+https://github.com/zlq228/codex-meter
+
+You may download, install and use Codex Meter free of charge and build
+it from source for your own use. All other rights are reserved.
+Please share the project link above.

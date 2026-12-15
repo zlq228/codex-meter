@@ -1,0 +1,61 @@
+# Codex Meter · 在 Mac 标题栏看 Codex 用量
+
+**这周还剩多少额度？当前对话还能放下多少内容？** 看一眼标题栏就知道。点开任意指标，展开详情，再点另一项直接切换。
+
+[**下载 Mac 应用 ↓**](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-macOS.zip)　·　[安装与配置](docs/SETUP.md)　·　[版本与校验值](https://github.com/zlq228/codex-meter/releases/latest)　·　[English](README.en.md)
+
+![Codex Meter 在标题栏展示每周与五小时额度、上下文剩余、回复速度，并展开本机 Token 统计和 14 天趋势](docs/overview.png)
+
+*演示使用模拟会话和用量。界面为简体中文。适用 macOS 13 及以上，同一个包包含 Apple Silicon 和 Intel 版本。*
+
+## 第一次使用
+
+1. **打开桌面端 Codex**，用自己的账号登录，进入一个已有回复的本地对话。
+2. [下载 CodexMeter-macOS.zip](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-macOS.zip)，解压，把 **Codex Meter.app** 拖进「应用程序」再打开。Mac 菜单栏出现仪表图标就说明它已启动。无需填写 API Key。
+3. **切回 Codex**，把窗口拉宽，点击标题栏的周额度。如果需要更准确地跟随会话和避开按钮，进入「系统设置 → 隐私与安全性 → 辅助功能」，添加并允许 **Codex Meter**。权限可选，只允许 ChatGPT 不会给 Meter 授权。
+
+> 下载版使用本机临时签名，未经 Apple 公证。若 macOS 提示无法验证开发者，请先看[校验与首次打开说明](docs/SETUP.md#首次打开)。GitHub 的 Code → Download ZIP 提供源码，直接使用请下载上方的应用包。
+
+## 一行数字，四种用法
+
+| 点击这里 | 能看到什么 |
+| --- | --- |
+| 周 / 5h | 当前 CLI 登录账号的剩余额度、倒计时和重置时间。只有服务返回 5 小时窗口时才显示 5h。 |
+| 上下文剩余 | 会话名、估算剩余百分比和可用 Token。可手选会话，换窗或切换对话后恢复跟随。 |
+| ⚡ tok/s | 最近完成的一段回复平均每秒输出多少 Token，以及这段回复用时多久。 |
+| 紫色柱状图 | 今天、近 7 天、本月、全部用量。悬停柱形图可查看近 14 天每天的用量。 |
+
+**标题太长怎么办？** 窗口变窄时，状态条逐步收起，最后只留一个小圆环。连圆环都放不下时，从 Mac 菜单栏的仪表图标打开「查看用量详情」。空间恢复后，完整状态条会自动回来。
+
+## 数据和隐私
+
+这是独立开发的 macOS 辅助工具，使用透明面板跟随前台 Codex 窗口。它不修改客户端文件，不需要打开调试端口，也没有独立的账号系统。它只识别桌面应用标识 `com.openai.codex`，不支持浏览器标签页或终端标题栏。
+
+- **账号额度**由本机 Codex CLI 通过官方服务查询。Meter 不直接读取 `auth.json`，也不会向项目作者上传日志。
+- **上下文、速度和历史**来自本地 Codex 记录。总量可能包含多个账号、归档、CLI 和子任务，不能用于核对账单。旧版客户端、远程会话或记录缺失时，部分指标可能显示「—」。
+
+[查看配置、数据来源和故障排查](docs/SETUP.md) · [反馈问题](https://github.com/zlq228/codex-meter/issues)（请隐去账号、会话内容和本机路径）
+
+## 从源码构建
+
+在 Mac 上安装 Xcode Command Line Tools，在项目根目录执行以下命令。仅依赖系统框架和 SQLite，构建前请退出同一目录下正在运行的旧版。
+
+```sh
+bash build.sh
+open 'Codex Meter.app'
+```
+
+使用 `UNIVERSAL=1 bash build.sh dist` 可在 `dist` 中生成双架构应用。默认测试使用模拟记录，不需要登录。
+
+```sh
+swiftc Sources/Metrics.swift Sources/Quota.swift Tests/main.swift -o meter-tests
+./meter-tests
+swiftc Sources/TitlebarSpace.swift Tests/Placement.swift -o placement-tests
+./placement-tests
+```
+
+## 设计参考
+
+[Antigravity Context Viewer](https://github.com/elviscjn-cjn/antigravity-context-viewer) 的分项下拉和 [Codex Titlebar Meter](https://github.com/configcrate/codex-titlebar-meter) 的标题栏布局启发了这套交互。用量展示和菜单栏体验也参考了 [Codex HUD](https://github.com/chenlongzhen/codex-hud)、[Codex App HUD](https://github.com/Nihal0801/codex-app-hud) 和 [CodexBar](https://github.com/steipete/CodexBar)。
+
+本项目与 OpenAI 无隶属关系。[使用说明与授权范围](NOTICE.txt)

@@ -1,0 +1,25 @@
+Codex Meter 1.3.0  ·  macOS 13+  ·  Apple Silicon / Intel
+
+1. 打开桌面端 Codex，登录并进入已有回复的本地对话。
+2. 将 Codex Meter.app 拖入「应用程序」并打开。无需填写 API Key。
+3. Mac 菜单栏出现仪表图标后，切回 Codex。点击标题栏指标打开详情。
+4. 可选：在「系统设置 → 隐私与安全性 → 辅助功能」允许 Codex Meter。
+   这有助于识别当前对话和避开原生按钮。仅允许 ChatGPT 不会为 Meter 授权。
+5. 标题太长或窗口太窄时，点击菜单栏仪表图标 → 查看用量详情。
+
+下载版未经 Apple 公证。如果系统无法验证开发者，请先核实来源、校验文件并阅读指南。
+安装、权限、更新和常见问题
+https://github.com/zlq228/codex-meter/blob/main/docs/SETUP.md
+
+English  ·  The app interface is in Simplified Chinese.
+
+1. Sign in to desktop Codex and open an existing local conversation.
+2. Move Codex Meter.app to Applications and launch. No separate API key is needed.
+3. Look for a gauge in the Mac menu bar, then return to Codex and click a metric.
+4. Optional: enable Codex Meter in System Settings → Privacy & Security →
+   Accessibility for better conversation matching and toolbar alignment.
+5. If the title bar is crowded, click the menu bar gauge → 查看用量详情.
+
+The download is ad hoc signed and not notarized by Apple. If macOS cannot verify
+the developer, check the source and checksum and review the instructions first.
+https://github.com/zlq228/codex-meter/blob/main/README.en.md
