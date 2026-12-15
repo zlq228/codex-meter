@@ -10,7 +10,7 @@ import Cocoa
         let extra = button(172,28)
         let two = TitlebarSpace(frame:f, controls:base)
         let three = TitlebarSpace(frame:f, controls:[extra]+base+[button(84,22),button(910,200)])
-        for width: CGFloat in [114,285,382,462] {
+        for width: CGFloat in [110,230,380,422,527] {
             let r = two.place(width:width,offset:0)!
             let s = three.place(width:width,offset:0)!
             precondition(r.maxX == base.last!.minX-6 && s.maxX == extra.minX-6)
@@ -21,13 +21,13 @@ import Cocoa
         precondition(fallback.place(width:382, offset:0)!.maxX == f.maxX-396)
         let actions = [button(10,28),button(44,28),button(78,88)]
         // Same window and same controls, only the title grows.
-        for (available,expected) in [(520,0),(340,1),(244,2),(110,3),(51,4),(12,4)] {
+        for (available,expected) in [(520,0),(340,1),(244,2),(120,3),(51,4),(12,4)] {
             let titleEnd = base.last!.minX - CGFloat(available) - 10
             let title = CGRect(x:f.minX+248,y:80,width:titleEnd-f.minX-248,height:28)
             let layout = TitlebarSpace(frame:f,controls:actions + [title,title.insetBy(dx:4,dy:2)])
             let mode = layout.mode(hasShort:false)
             precondition(mode == expected)
-            let width = [423,276,207,87,32][mode]
+            let width = [423,276,230,110,32][mode]
             if let r = layout.place(width:CGFloat(width),offset:-100) {
                 precondition(r.minX >= title.maxX + 10 && r.maxX <= base.last!.minX - 6)
             } else { precondition(available < 38) }
@@ -44,7 +44,7 @@ import Cocoa
             let layout = TitlebarSpace(frame:bounds)
             for short in [false,true] {
                 let mode = layout.mode(hasShort:short)
-                let w = [423,276,207,87,32][mode] + (short && mode < 2 ? 80 : 0)
+                let w = [423,276,230,110,32][mode] + (short && mode < 2 ? 105 : 0)
                 if let r = layout.place(width:CGFloat(w),offset:0) {
                     precondition(r.minX >= layout.left && r.maxX < layout.right)
                 } else { precondition(width < 650) }

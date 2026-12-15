@@ -1,14 +1,23 @@
-# Codex Meter · 在 Mac 标题栏看 Codex 用量
+# Codex Meter · 在标题栏看 Codex 用量 · macOS / Windows
 
 **这周还剩多少额度？当前对话还能放下多少内容？** 看一眼标题栏就知道。点开任意指标，展开详情，再点另一项直接切换。
 
-[**下载 Mac 应用 ↓**](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-macOS.zip)　·　[安装与配置](docs/SETUP.md)　·　[版本与校验值](https://github.com/zlq228/codex-meter/releases/latest)　·　[English](README.en.md)
+| 系统 | 下载 | 安装与配置 |
+| --- | --- | --- |
+| macOS 13+ | [**下载 Mac 通用版 ↓**](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-macOS.zip) | [Apple Silicon / Intel](docs/SETUP.md) |
+| Windows 10 / 11 | [**下载 Windows x64 预览版 ↓**](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-Windows-x64.zip) | [.NET Framework 4.8](docs/WINDOWS.md) |
+
+[版本记录与文件校验](https://github.com/zlq228/codex-meter/releases/latest)　·　[English](README.en.md)
 
 ![Codex Meter 在标题栏展示每周与五小时额度、上下文剩余、回复速度，并展开本机 Token 统计和 14 天趋势](docs/overview.png)
 
-*演示使用模拟会话和用量。界面为简体中文。适用 macOS 13 及以上，同一个包包含 Apple Silicon 和 Intel 版本。*
+*图为 macOS 版，使用模拟会话和用量。两个平台均为简体中文。Windows 版已通过数据逻辑测试，尚未在 Windows 桌面实测。*
 
-## 第一次使用
+## Windows 首次使用
+
+核对下载来源和 SHA-256，右键「全部解压」，打开已登录的桌面端 Codex，再双击 `CodexMeter.exe`。请保留同目录的 `CodexMeter.exe.config`。左键点系统托盘仪表图标查看用量，右键可调整位置或退出。此预览版未签名，详见 [Windows 安装与故障排查](docs/WINDOWS.md)。
+
+## Mac 首次使用
 
 1. **打开桌面端 Codex**，用自己的账号登录，进入一个已有回复的本地对话。
 2. [下载 CodexMeter-macOS.zip](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-macOS.zip)，解压，把 **Codex Meter.app** 拖进「应用程序」再打开。Mac 菜单栏出现仪表图标就说明它已启动。无需填写 API Key。
@@ -20,23 +29,34 @@
 
 | 点击这里 | 能看到什么 |
 | --- | --- |
-| 周 / 5h | 当前 CLI 登录账号的剩余额度、倒计时和重置时间。只有服务返回 5 小时窗口时才显示 5h。 |
-| 上下文剩余 | 会话名、估算剩余百分比和可用 Token。可手选会话，换窗或切换对话后恢复跟随。 |
+| 周剩余 / 5h剩余 | 当前 CLI 登录账号的剩余额度、倒计时和重置时间。只有服务返回 5 小时窗口时才显示 5h。 |
+| 上下文 | 会话名、估算剩余百分比和可用 Token。可手选会话，换窗或切换对话后恢复跟随。 |
 | ⚡ tok/s | 最近完成的一段回复平均每秒输出多少 Token，以及这段回复用时多久。 |
 | 紫色柱状图 | 今天、近 7 天、本月、全部用量。悬停柱形图可查看近 14 天每天的用量。 |
 
-**标题太长怎么办？** 窗口变窄时，状态条逐步收起，最后只留一个小圆环。连圆环都放不下时，从 Mac 菜单栏的仪表图标打开「查看用量详情」。空间恢复后，完整状态条会自动回来。
+**标题太长怎么办？** 窗口变窄时，状态条逐步收起，最后只留一个小圆环。连圆环都放不下时，从 Mac 菜单栏或 Windows 系统托盘的仪表图标打开「查看用量详情」。空间恢复后，完整状态条会自动回来。
 
 ## 数据和隐私
 
-这是独立开发的 macOS 辅助工具，使用透明面板跟随前台 Codex 窗口。它不修改客户端文件，不需要打开调试端口，也没有独立的账号系统。它只识别桌面应用标识 `com.openai.codex`，不支持浏览器标签页或终端标题栏。
+这是独立开发的桌面辅助工具，使用透明面板跟随前台 Codex 窗口。它不修改客户端文件，不需要打开调试端口，也没有独立的账号系统。Mac 版识别应用标识 `com.openai.codex`，Windows 版识别 `Codex.exe` 桌面窗口，不支持浏览器标签页或终端标题栏。
 
 - **账号额度**由本机 Codex CLI 通过官方服务查询。Meter 不直接读取 `auth.json`，也不会向项目作者上传日志。
 - **上下文、速度和历史**来自本地 Codex 记录。总量可能包含多个账号、归档、CLI 和子任务，不能用于核对账单。旧版客户端、远程会话或记录缺失时，部分指标可能显示「—」。
 
-[查看配置、数据来源和故障排查](docs/SETUP.md) · [反馈问题](https://github.com/zlq228/codex-meter/issues)（请隐去账号、会话内容和本机路径）
+[Mac 配置与故障排查](docs/SETUP.md) · [Windows 配置与故障排查](docs/WINDOWS.md) · [反馈问题](https://github.com/zlq228/codex-meter/issues)（请隐去账号、会话内容和本机路径）
 
 ## 从源码构建
+
+### Windows
+
+Windows 应用位于 `Windows/`。在装有 .NET 8 SDK 和 .NET Framework 4.8 Developer Pack 的 Windows 开发环境中，从仓库根目录运行以下命令。应用生成在 `Windows/bin/Release/net48/`。第二条命令运行跨平台数据测试，使用模拟 CLI 和临时会话。
+
+```powershell
+dotnet build Windows/CodexMeter.csproj -c Release
+dotnet run --project Tests/Windows/MetricsTests.csproj -c Release
+```
+
+### macOS
 
 在 Mac 上安装 Xcode Command Line Tools，在项目根目录执行以下命令。仅依赖系统框架和 SQLite，构建前请退出同一目录下正在运行的旧版。
 

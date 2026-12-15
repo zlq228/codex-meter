@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Windows/Metrics.cs" Link="Metrics.cs" />
+    <Compile Include="../../Windows/Codex.cs" Link="Codex.cs" />
+  </ItemGroup>
+</Project>

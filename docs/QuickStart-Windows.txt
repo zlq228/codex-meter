@@ -1,0 +1,17 @@
+Codex Meter 1.4.0  ·  Windows x64 Preview  ·  Windows 10 / 11
+.NET Framework 4.8 / 4.8.1
+
+1. 请核对 GitHub 发布页的 SHA-256。此预览版未经代码签名，尚未在 Windows 实机验证。
+2. 将全部文件解压到同一个文件夹。启动 Windows 桌面版 Codex，登录并打开本地对话。
+3. 双击 CodexMeter.exe，切回 Codex。点击任一指标查看详情。
+4. 通知区域里的仪表图标可左键查看用量，右键调整位置或退出。
+5. 额度读取本机 Codex CLI 登录状态，无需额外 API Key。缺少统计时请参考配置指南。
+
+https://github.com/zlq228/codex-meter/blob/main/docs/WINDOWS.md
+
+This unsigned preview has not been tested on a Windows desktop.
+Verify the release checksum and extract the whole ZIP. Open desktop Codex,
+sign in and run CodexMeter.exe. Left-click the tray gauge for details, or
+right-click for position controls and Quit. The interface is in Simplified Chinese.
+
+https://github.com/zlq228/codex-meter/blob/main/README.en.md

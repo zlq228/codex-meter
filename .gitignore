@@ -16,3 +16,7 @@ placement-tests
 .idea/
 .vscode/
 xcuserdata/
+bin/
+obj/
+.vs/
+*.user

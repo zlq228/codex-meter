@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Automation;
+
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
+namespace CodexMeter
+{
+    internal class Host
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct Bounds { public int Left, Top, Right, Bottom; }
+        [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+        [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+        [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out Bounds rect);
+        [DllImport("user32")] static extern bool IsZoomed(IntPtr window);
+
+        public IntPtr Handle;
+        public string Title, Path;
+        public double X, Y, Width, Scale;
+        public double Start, End;
+        public static Host Read(IntPtr hwnd, double scale)
+        {
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r) || r.Bottom-r.Top < 300*scale) return null;
+            GetWindowThreadProcessId(hwnd, out int pid);
+            try
+            {
+                using (var proc = Process.GetProcessById(pid))
+                {
+                    if (!string.Equals(proc.ProcessName, "Codex", StringComparison.OrdinalIgnoreCase)) return null;
+                    var buffer = new StringBuilder(1024);
+                    GetWindowText(hwnd, buffer, buffer.Capacity);
+                    var name = buffer.ToString();
+                    if (string.IsNullOrWhiteSpace(name)) return null;
+                    var h = new Host { Handle = hwnd, Title = name, Scale = scale, X = r.Left/scale,
+                        Width = (r.Right-r.Left)/scale, Y = r.Top/scale + (IsZoomed(hwnd) ? 8 : 0) };
+                    try { h.Path = proc.MainModule.FileName; } catch (System.ComponentModel.Win32Exception) { }
+                    return h;
+                }
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            catch (System.ComponentModel.Win32Exception) { return null; }
+        }
+
+        // Run on a worker thread. Inspect geometry only, never text in the editor.
+        public void Measure()
+        {
+            double left = 250, right = Width - 150;
+            bool actions = false;
+            try
+            {
+                var queue = new Queue<AutomationElement>();
+                queue.Enqueue(AutomationElement.FromHandle(Handle));
+                var walker = TreeWalker.ControlViewWalker;
+                int budget = 140;
+                while (queue.Count != 0 && budget > 0)
+                {
+                    var parent = queue.Dequeue();
+                    for (var item = walker.GetFirstChild(parent); item != null && --budget > 0;
+                         item = walker.GetNextSibling(item))
+                    {
+                        var pos = item.Current.BoundingRectangle;
+                        var kind = item.Current.ControlType;
+                        if (kind == ControlType.Edit || pos.IsEmpty || pos.Width <= 0) continue;
+                        var top = pos.Top / Scale - Y;
+                        if (top > 40 || pos.Bottom / Scale <= Y) continue;
+                        if (pos.Height / Scale <= 50 && top >= -4 &&
+                            (kind == ControlType.Button || kind == ControlType.Text ||
+                             kind == ControlType.MenuItem || kind == ControlType.SplitButton))
+                        {
+                            var x = pos.Left / Scale - X;
+                            var end = pos.Right / Scale - X;
+                            if (x < Width/2) left = Math.Max(left, end+10);
+                            else if (x < Width-150) { right = Math.Min(right, x); actions = true; }
+                        }
+                        else if (kind != ControlType.Button && kind != ControlType.Text) queue.Enqueue(item);
+                    }
+                }
+            }
+            catch (Exception) { actions = false; } // The foreground window may have closed.
+            Start = left;
+            End = actions ? right : Width - 470;
+        }
+    }
+}

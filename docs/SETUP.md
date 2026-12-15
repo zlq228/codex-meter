@@ -8,7 +8,7 @@
 
 ```sh
 cd ~/Downloads
-shasum -a 256 -c SHA256SUMS
+grep 'CodexMeter-macOS.zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 看到 `CodexMeter-macOS.zip: OK` 表示文件与校验值一致。校验失败时请勿打开，先检查两个文件是否来自同一版本。校验值用于检查文件一致性，不能证明开发者身份。

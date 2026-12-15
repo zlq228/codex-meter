@@ -44,11 +44,11 @@ struct TitlebarSpace {
     }
 
     func mode(hasShort: Bool) -> Int {
-        let extra: CGFloat = hasShort ? 86 : 0
+        let extra: CGFloat = hasShort ? 110 : 0
         if room >= 446 + extra { return 0 }
         if room >= 286 + extra { return 1 }
-        if room >= 216 { return 2 }
-        if room >= 94 { return 3 }
+        if room >= 238 { return 2 }
+        if room >= 118 { return 3 }
         return 4
     }
 

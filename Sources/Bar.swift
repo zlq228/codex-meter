@@ -38,10 +38,10 @@ struct MeterBar: View {
                 Button { m.show(0) } label: {
                     HStack(spacing:5) {
                         Ring(value:m.percent(m.week),color:mint)
-                        Text("周 " + pct(m.percent(m.week)))
+                        Text("周剩余 " + pct(m.percent(m.week)))
                         if m.short != nil && m.compact < 2 {
                             Ring(value:m.percent(m.short),color:blue).padding(.leading,3)
-                            Text("5h " + pct(m.percent(m.short)))
+                            Text("5h剩余 " + pct(m.percent(m.short)))
                         }
                     }
                 }.buttonStyle(Hover(selected:m.open && m.tab == 0)).help("剩余额度与重置时间")
@@ -51,7 +51,7 @@ struct MeterBar: View {
                     HStack(spacing:5) {
                         Ring(value:m.sample.left,color:violet)
                         if !m.pinned.isEmpty { Image(systemName:"pin.fill").font(.system(size:9)) }
-                        Text((m.compact == 2 ? "上下文 " : "上下文剩余 ") + pct(m.sample.left))
+                        Text("上下文 " + pct(m.sample.left))
                     }
                 }.buttonStyle(Hover(selected:m.open && m.tab == 1)).help(m.selected == nil ? "未识别会话 · 点击选择" : "查看上下文窗口和剩余 Token")
                 if m.compact == 0 {
