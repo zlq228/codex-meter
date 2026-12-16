@@ -1,0 +1,93 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using CodexMeter;
+
+internal static class LayoutTests
+{
+    // Resolve the same SQLite API against the local system on non-Windows test hosts.
+    [DllImport("winsqlite3.dll")]
+    static extern int sqlite3_open16([MarshalAs(UnmanagedType.LPWStr)] string file, out IntPtr db);
+    [DllImport("winsqlite3.dll")]
+    static extern int sqlite3_exec(IntPtr db, string sql, IntPtr callback, IntPtr arg, IntPtr error);
+    [DllImport("winsqlite3.dll")]
+    static extern int sqlite3_close(IntPtr db);
+
+    internal static void Run(string root, Action<bool,string> check)
+    {
+        if (!OperatingSystem.IsWindows())
+            NativeLibrary.SetDllImportResolver(typeof(Catalog).Assembly, (name, assembly, path) =>
+                name != "winsqlite3.dll" ? IntPtr.Zero :
+                NativeLibrary.Load(OperatingSystem.IsMacOS() ? "/usr/lib/libsqlite3.dylib" : "libsqlite3.so.0"));
+
+        if (sqlite3_open16(Path.Combine(root, ".codex-global-state.sqlite"), out var db) != 0)
+            throw new Exception("Could not create temporary database");
+        void Sql(string sql)
+        {
+            if (sqlite3_exec(db, sql, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0)
+                throw new Exception("Failed to prepare layout fixture");
+        }
+        try
+        {
+            const string id = "11111111-2222-3333-4444-555555555555";
+            Sql($"""
+                CREATE TABLE settings(scope TEXT, key TEXT, value TEXT);
+                INSERT INTO settings VALUES
+                ('electron-owner-atoms:signed-out','desktop-last-route-v1','"/local/{id}"'),
+                ('electron-owner-atoms:signed-out','app-shell:right-panel-width:v3','0'),
+                ('electron-owner-atoms:test','desktop-last-route-v1','"/local/{id}"'),
+                ('electron-owner-atoms:test','app-shell:right-panel-width:v3','0.3382187147688839'),
+                ('electron-owner-atoms:test','sidebar-width','240');
+                """);
+            var layout = Catalog.Layout();
+            check(layout.Route == id && layout.Open == false && layout.Width(1324) == 470,
+                "active profile, no tabs and custom width");
+            Sql("INSERT INTO settings VALUES('atom','thread-tab-routes-v1:" + id +
+                """','{"topology":{"right":{"open":true},"tabsHidden":false}}')""");
+            Sql("UPDATE settings SET value='0.8320180383314544' WHERE key='app-shell:right-panel-width:v3'");
+            layout = Catalog.Layout();
+            check(layout.Open == true && layout.Width(1324) == 689 && layout.Width(1050) == 461,
+                "wide pane tracks window resize");
+            Sql("""UPDATE settings SET value='{"topology":{"tabsHidden":true,"right":{"open":true}}}' WHERE scope='atom'""");
+            check(Catalog.Layout().Open == false, "hidden tabs release title space");
+            Sql("""UPDATE settings SET value='{}' WHERE scope='atom'""");
+            check(Catalog.Layout().Open == null, "unknown panel state");
+            Sql("""INSERT INTO settings VALUES('electron-owner-atoms:other','desktop-last-route-v1','"/local/00000000-0000-0000-0000-000000000000"')""");
+            check(Catalog.Layout().Route == null, "ambiguous account is not used");
+        }
+        finally { sqlite3_close(db); }
+
+        var motion = new PanelMotion();
+        motion.Toggle(false, 1);
+        check(motion.Resolve(false,1.01) == true && motion.Resolve(false,1.45) == true,
+            "open immediately despite delayed database");
+        motion.Toggle(true,1.5);
+        check(motion.Resolve(true,1.6) == true && motion.Resolve(true,1.73) == false,
+            "keep space until close animation ends");
+        motion.Toggle(false,1.75);
+        motion.Toggle(true,1.8);
+        check(motion.Resolve(true,2.1) == false && motion.Resolve(true,2.8) == true,
+            "rapid toggle and correction after a missed click");
+        motion.Drop(689,3);
+        check(motion.Width(470,3.1) == 689 && motion.Width(689,3.6) == 689 && motion.Width(461,3.7) == 461,
+            "divider release precedes persisted width");
+        check(Titlebar.DragHandle(638,310,1324,805,635) && !Titlebar.DragHandle(620,310,1324,805,635),
+            "divider handle versus text selection");
+        check(Titlebar.DragHandle(421,20,1324,805,null) && Titlebar.DragHandle(700,804,1324,805,null) &&
+              !Titlebar.DragHandle(700,500,1324,805,null), "move and resize edges");
+        check(Titlebar.ToggleHit(1162,23,1324) && !Titlebar.ToggleHit(1300,23,1324),
+            "tab toggle distinct from Windows caption");
+        var area = Titlebar.Space(1324,425,true,689,new[] {
+            new HeaderControl(635,850), new HeaderControl(565,593), new HeaderControl(599,627)
+        });
+        check(area.Right == 565 && Titlebar.Place(area.Left,area.Right,100,0) == 459,
+            "Share stays clear even left of center");
+        var closed = Titlebar.Space(1324,425,false,689,null);
+        check(closed.Right == 1078 && Titlebar.Place(425,closed.Right,383,0) == 689,
+            "closed pane restores all items");
+        check(Titlebar.Place(550,565,32,0) == null && Titlebar.Place(427,565,132,-40) == 427 &&
+            Titlebar.Place(425,565,132,4) == 431, "long titles, exact fit and manual offsets");
+        check(Titlebar.ShowsSpeed(BarMode.UsageIcon) && Titlebar.ShowsSpeed(BarMode.Icons) &&
+            !Titlebar.ShowsSpeed(BarMode.Week), "keep speed before collapsing to quota");
+    }
+}

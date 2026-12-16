@@ -1,5 +1,30 @@
 import Cocoa
 
+// The desktop stores the divider as a fraction of the available travel,
+// with a 320 pt minimum on each side and a half-point divider on Retina.
+struct PanelSizing {
+    var fraction: CGFloat = 0
+    var sidebarWidth: CGFloat = 240
+    private var pending: (width: CGFloat, until: TimeInterval)?
+
+    func width(in frame: CGRect, now: TimeInterval) -> CGFloat {
+        if let pending, now < pending.until { return pending.width }
+        let travel = max(0, frame.width - sidebarWidth - 640.5)
+        return (320 + travel * fraction).rounded()
+    }
+
+    mutating func dropped(at width: CGFloat, now: TimeInterval) {
+        // Ignore the old saved value until the desktop has persisted this drag.
+        pending = (max(320, width.rounded()), now + 0.9)
+    }
+
+    mutating func update(fraction: CGFloat, sidebarWidth: CGFloat) {
+        if self.fraction != fraction { pending = nil }
+        self.fraction = fraction
+        self.sidebarWidth = sidebarWidth
+    }
+}
+
 struct TitlebarSpace {
     let frame: CGRect
     let left: CGFloat
@@ -9,7 +34,7 @@ struct TitlebarSpace {
 
     // Leave the title intact. Work in global x coordinates, including on
     // secondary displays. A title can be a button, a label or both.
-    init(frame: CGRect, controls: [CGRect]? = nil, title: String = "") {
+    init(frame: CGRect, controls: [CGRect]? = nil, title: String = "", rightPanelOpen: Bool? = nil, panelWidth: CGFloat = 320) {
         self.frame = frame
         let inset = min(320, max(166, frame.width * 0.30))
         let rects = (controls ?? []).filter {
@@ -27,7 +52,10 @@ struct TitlebarSpace {
             let width = (String(title.prefix(256)) as NSString).size(withAttributes:[.font:font]).width
             start = max(start, frame.minX + 248 + 36 + ceil(width) + 10)
         }
-        let limit = measured ? frame.maxX : frame.maxX - 390
+        // When AX is unavailable, reserve only the visible action group.
+        // With the panel open, the two actions sit immediately before the divider.
+        let reserved: CGFloat = rightPanelOpen == false ? 108 : panelWidth + 70
+        let limit = measured ? frame.maxX : frame.maxX - reserved
         // Keep only the space between the leading group and the first
         // right-side action. Do not fill gaps inside the action group.
         var end = limit
@@ -43,20 +71,70 @@ struct TitlebarSpace {
         right = floor(end)
     }
 
-    func mode(hasShort: Bool) -> Int {
-        let extra: CGFloat = hasShort ? 110 : 0
-        if room >= 446 + extra { return 0 }
-        if room >= 286 + extra { return 1 }
-        if room >= 238 { return 2 }
-        if room >= 118 { return 3 }
-        return 4
-    }
-
     func place(width: CGFloat, offset: Int) -> CGRect? {
         let width = ceil(width)
         let gap: CGFloat = max(2, 6 - CGFloat(offset))
         guard width > 0, width + 6 <= room else { return nil }
         let end = max(left + width, right - gap)
         return CGRect(x:end-width, y:frame.maxY-36, width:width, height:28)
+    }
+}
+
+// AppKit screen coordinates, including displays to the left of the main screen.
+struct WindowDrag {
+    private var start: CGPoint?
+    private(set) var dividerOffset: CGFloat?
+    private(set) var moving = false
+    var tracking: Bool { start != nil || moving }
+
+    mutating func begin(at point: CGPoint, in frame: CGRect, dividerX: CGFloat? = nil) {
+        let border = frame.insetBy(dx:-8,dy:-8)
+        let body = frame.insetBy(dx:8,dy:8)
+        dividerOffset = nil
+        if let dividerX, frame.contains(point), abs(point.x - dividerX) <= 9 {
+            dividerOffset = point.x - dividerX
+        }
+        let handle = dividerOffset != nil || point.y >= frame.maxY - 48 || !body.contains(point)
+        start = border.contains(point) && handle ? point : nil
+    }
+
+    mutating func update(at point: CGPoint, pressed: Bool, frameChanged: Bool = false) {
+        guard pressed else { self = WindowDrag(); return }
+        // The window server can consume the initial title-bar mouse event.
+        if frameChanged { moving = true }
+        if let start, hypot(point.x - start.x, point.y - start.y) >= 2 { moving = true }
+    }
+}
+
+// A click updates the native toolbar before the desktop persists its layout.
+// Keep the larger clearance until the closing animation has finished.
+struct PanelSwitch {
+    static let animation: TimeInterval = 0.22
+    private var target: Bool?
+    private var started: TimeInterval = 0
+
+    static func hit(_ point: CGPoint, in frame: CGRect) -> Bool {
+        CGRect(x:frame.maxX-38, y:frame.maxY-37, width:28, height:28).contains(point)
+    }
+
+    mutating func toggle(current: Bool?, now: TimeInterval) {
+        target = !(target ?? current ?? false)
+        started = now
+    }
+
+    func animating(at now: TimeInterval) -> Bool {
+        target != nil && now - started < Self.animation
+    }
+
+    mutating func resolve(saved: Bool?, now: TimeInterval) -> Bool? {
+        guard let target else { return saved }
+        if animating(at:now) { return true }
+        // Ignore unchanged records during the desktop's write debounce, even
+        // when a rapid second click happens to match an older saved value.
+        if now - started >= 0.9 || (now - started >= 0.5 && saved == target) {
+            self.target = nil
+            return saved
+        }
+        return target
     }
 }

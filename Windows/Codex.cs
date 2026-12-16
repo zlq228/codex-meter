@@ -53,7 +53,7 @@ namespace CodexMeter
                     child.BeginErrorReadLine();
                     var deadline = Task.Delay(12000);
                     var input = child.StandardInput;
-                    input.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""codex_meter"",""version"":""1.4.0""}}}");
+                    input.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""codex_meter"",""version"":""1.4.5""}}}");
                     input.Flush();
                     while (!deadline.IsCompleted)
                     {
@@ -121,18 +121,23 @@ namespace CodexMeter
             return titles;
         }
 
-        public static string RouteId()
+        public static DesktopLayout Layout()
         {
-            string route = null;
-            int count = 0;
-            Query(".codex-global-state.sqlite",
-                "SELECT value, key FROM settings WHERE key='desktop-last-route-v1' AND scope LIKE 'electron-owner-atoms:%' AND scope!='electron-owner-atoms:signed-out'",
-                (value, key) => {
-                    count++;
-                    if (value != null) route = value.TrimStart().StartsWith("{") ? Json.Read<Route>(value)?.route : Json.Read<string>(value);
-                });
-            if (count != 1 || route == null || !route.StartsWith("/local/") || route.Length < 43) return null;
-            return Guid.TryParse(route.Substring(7, 36), out var id) ? id.ToString() : null;
+            const string file = ".codex-global-state.sqlite";
+            var layout = new DesktopLayout();
+            // Read the two dimensions only from the owner of the active route.
+            Query(file, @"SELECT key, value FROM settings
+                WHERE key IN ('desktop-last-route-v1','app-shell:right-panel-width:v3','sidebar-width')
+                  AND scope = (SELECT MIN(scope) FROM settings WHERE key='desktop-last-route-v1'
+                    AND scope LIKE 'electron-owner-atoms:%' AND scope!='electron-owner-atoms:signed-out'
+                    HAVING COUNT(*)=1)", layout.ReadSetting);
+            if (layout.Route != null)
+            {
+                // Route is a canonical Guid. A missing row means the default, closed pane.
+                Query(file, "SELECT (SELECT value FROM settings WHERE scope='atom' AND key='thread-tab-routes-v1:"
+                    + layout.Route + "'), NULL", (value, _) => layout.ReadTabs(value));
+            }
+            return layout;
         }
     }
 }

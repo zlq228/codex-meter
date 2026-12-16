@@ -51,13 +51,27 @@ struct Host {
 }
 final class Controller: NSObject, NSApplicationDelegate {
     let m = Model()
-    lazy var barView = NSHostingView(rootView:MeterBar(m:m))
+    lazy var bars = MeterBars(model:m)
     lazy var detailView = NSHostingView(rootView:AnyView(Detail(m:m).fixedSize()))
-    lazy var bar = MeterPanel(barView,name:"Codex Meter")
+    lazy var bar = MeterPanel(bars.views[0],name:"Codex Meter")
     lazy var detail = MeterPanel(detailView,name:"Codex Meter 详情")
     var timer: Timer?
     var lastHost: NSRect?
+    // Store x positions relative to the window so moving it preserves the
+    // measured button gap, even if a measurement finishes during the drag.
     private var cachedControls: [CGRect]?
+    private var rightPanelOpen: Bool?
+    private var savedPanelOpen: Bool?
+    private var panelSizing = PanelSizing()
+    private func panelWidth(_ frame: CGRect) -> CGFloat {
+        panelSizing.width(in:frame, now:ProcessInfo.processInfo.systemUptime)
+    }
+    private var panelSwitch = PanelSwitch()
+    private var pressedToggle = false
+    private var panelRevision = 0
+    private var drag = WindowDrag()
+    private var dragTimer: Timer?
+    private var settleUntil: TimeInterval = 0
     private var lastTitle = ""
     private let menuDetails = NSPopover()
     private var measuring = false
@@ -74,7 +88,8 @@ final class Controller: NSObject, NSApplicationDelegate {
             cachedControls = nil
             measuredAt = .distantPast
         }
-        if !measuring && Date().timeIntervalSince(measuredAt) > 0.65 {
+        if !measuring && !panelSwitch.animating(at:ProcessInfo.processInfo.systemUptime)
+            && Date().timeIntervalSince(measuredAt) > 0.65 {
             measuredAt = Date()
             if AXIsProcessTrusted() {
                 measuring = true
@@ -84,14 +99,15 @@ final class Controller: NSObject, NSApplicationDelegate {
                     DispatchQueue.main.async {
                         self.measuring = false
                         guard generation == self.layoutGeneration else { return }
-                        self.cachedControls = buttons
+                        self.cachedControls = buttons?.map { $0.offsetBy(dx:-host.frame.minX,dy:0) }
                     }
                 }
             } else {
                 cachedControls = nil
             }
         }
-        let layout = TitlebarSpace(frame:host.frame, controls:cachedControls, title:title)
+        let controls = cachedControls?.map { $0.offsetBy(dx:host.frame.minX,dy:0) }
+        let layout = TitlebarSpace(frame:host.frame, controls:controls, title:title, rightPanelOpen:rightPanelOpen, panelWidth:panelWidth(host.frame))
         if m.measured != layout.measured { m.measured = layout.measured }
         return layout
     }
@@ -126,8 +142,18 @@ final class Controller: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle:"退出 Codex Meter",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         status.menu = menu
-        monitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
-            self?.hide()
+        monitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.leftMouseDragged,.leftMouseUp]) { [weak self] event in
+            guard let self else { return }
+            switch event.type {
+            case .leftMouseDown:
+                self.hide()
+                self.beginGesture(at:NSEvent.mouseLocation)
+            case .leftMouseDragged:
+                if self.drag.tracking && !self.drag.moving { self.dragGesture() }
+            case .leftMouseUp:
+                if self.drag.tracking { self.endGesture() }
+            default: self.hide()
+            }
         }
         m.refresh()
         timer = Timer.scheduledTimer(withTimeInterval:0.16,repeats:true) { [weak self] _ in self?.tick() }
@@ -158,39 +184,139 @@ final class Controller: NSObject, NSApplicationDelegate {
     func hide() {
         if m.open { m.open = false; detail.orderOut(nil) }
     }
+    func beginGesture(at point: CGPoint) {
+        guard let frame = lastHost else { return }
+        pressedToggle = PanelSwitch.hit(point, in:frame)
+        let divider = rightPanelOpen == true ? frame.maxX - panelWidth(frame) : nil
+        drag.begin(at:point, in:frame, dividerX:divider)
+        guard drag.tracking else { return }
+        // System window drags may not forward any intermediate drag events.
+        // Clear the old position before the first frame of movement.
+        if bar.isVisible { bar.orderOut(nil) }
+        watchGesture()
+    }
+
+    // Only poll the pointer during a possible drag. This also handles mouse-up
+    // events swallowed by macOS while dragging a window or snapping to an edge.
+    private func watchGesture() {
+        guard dragTimer == nil else { return }
+        let timer = Timer(timeInterval:1.0/60, repeats:true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            if NSEvent.pressedMouseButtons & 1 == 0 { self.endGesture() }
+            else if !self.drag.moving { self.dragGesture() }
+        }
+        dragTimer = timer
+        RunLoop.main.add(timer, forMode:.common)
+    }
+
+    func dragGesture(frameChanged: Bool = false) {
+        drag.update(at:NSEvent.mouseLocation, pressed:true, frameChanged:frameChanged)
+        if drag.moving {
+            watchGesture()
+            if bar.isVisible { bar.orderOut(nil) }
+            hide()
+        }
+    }
+
+    func endGesture() {
+        dragTimer?.invalidate()
+        dragTimer = nil
+        let dividerOffset = drag.dividerOffset
+        let moved = drag.moving
+        drag.update(at:NSEvent.mouseLocation, pressed:false)
+        let point = NSEvent.mouseLocation
+        let clickedToggle = pressedToggle
+        pressedToggle = false
+        if moved, let offset = dividerOffset, let frame = lastHost {
+            panelSizing.dropped(at:frame.maxX - point.x + offset, now:ProcessInfo.processInfo.systemUptime)
+            refreshPanel()
+        }
+        if let frame = lastHost, clickedToggle, PanelSwitch.hit(point, in:frame) {
+            panelSwitch.toggle(current:rightPanelOpen, now:ProcessInfo.processInfo.systemUptime)
+            refreshPanel()
+            tick()
+            return
+        }
+        if !moved, let frame = lastHost, point.x >= frame.maxX-panelWidth(frame)-70, point.y >= frame.maxY-48 {
+            // A tab action (e.g. closing the last tab) may also change the layout.
+            refreshPanel()
+        }
+        guard moved else { tick(); return }
+        // Do not re-show at the pre-drop position while the server catches up.
+        settleUntil = ProcessInfo.processInfo.systemUptime + 0.06
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.065) { [weak self] in self?.tick() }
+    }
+
+    private func refreshPanel() {
+        // Discard any AX result that was captured before this click.
+        panelRevision += 1
+        layoutGeneration += 1
+        cachedControls = nil
+        measuredAt = .distantPast
+        let revision = panelRevision
+        // Recheck after the animation, the normal save, and a missed click.
+        for delay in [PanelSwitch.animation, 0.54, 0.91] {
+            DispatchQueue.main.asyncAfter(deadline:.now()+delay) { [weak self] in
+                guard let self, revision == self.panelRevision else { return }
+                self.routeReadAt = .distantPast
+                self.measuredAt = .distantPast
+                self.tick()
+            }
+        }
+    }
+
     func tick() {
+        guard !drag.tracking, ProcessInfo.processInfo.systemUptime >= settleUntil else { return }
         guard let host = Host.active() else {
             if bar.isVisible { bar.orderOut(nil) }
             routeReadAt = .distantPast
+            if lastHost != nil {
+                panelRevision += 1
+                panelSwitch = PanelSwitch()
+                panelSizing = PanelSizing()
+            }
             lastHost = nil
             hide()
             return
         }
         let f = host.frame
         let moved = lastHost != f
-        if moved { lastHost = f; hide() }
         let changed = hostID != host.id
+        if moved && !changed && lastHost != nil && NSEvent.pressedMouseButtons & 1 != 0 {
+            dragGesture(frameChanged:true)
+            return
+        }
+        let resized = lastHost?.size != f.size
+        if moved { lastHost = f; hide() }
         hostID = host.id
-        if changed || host.title != m.windowTitle || Date().timeIntervalSince(routeReadAt) > 0.45 {
+        let previousPanel = rightPanelOpen
+        if changed || host.title != m.windowTitle || Date().timeIntervalSince(routeReadAt) > 0.28 {
             routeReadAt = Date()
             let route = router.read()
-            m.navigate(title:host.title,route:route,windowChanged:changed)
+            if changed || (route != nil && route?.id != m.routeID) {
+                panelRevision += 1
+                panelSwitch = PanelSwitch()
+                panelSizing = PanelSizing()
+            }
+            m.navigate(title:host.title,route:route?.id,windowChanged:changed)
+            savedPanelOpen = route?.rightPanelOpen
+            if let route {
+                panelSizing.update(fraction:route.panelFraction, sidebarWidth:route.sidebarWidth)
+            }
         }
+        rightPanelOpen = panelSwitch.resolve(saved:savedPanelOpen, now:ProcessInfo.processInfo.systemUptime)
         if !m.pinned.isEmpty && m.data.loaded && m.data.samples[m.pinned] == nil { m.pinned = "" }
         if Date().timeIntervalSince(lastData) > 2 { lastData = Date(); m.refresh() }
-        let layout = toolbarSpace(host, changed:changed || moved)
-        let mode = layout.mode(hasShort:m.short != nil)
-        if m.compact != mode { m.compact = mode }
+        let layout = toolbarSpace(host, changed:changed || resized || previousPanel != rightPanelOpen)
         let appearance = m.dark ? NSAppearance(named:.darkAqua) : nil
         if bar.appearance != appearance { bar.appearance = appearance; detail.appearance = appearance }
-        let size = barView.fittingSize
         let pendingTitle = host.title.isEmpty && m.routeID != nil && !m.data.loaded && !layout.measured
-        guard !pendingTitle, let rect = layout.place(width:size.width,offset:m.offset) else {
-            // SwiftUI may still report the wider layout during a resize.
+        guard !pendingTitle, let (view,rect) = bars.fitting(layout,offset:m.offset) else {
             if bar.isVisible { bar.orderOut(nil) }
             hide()
             return
         }
+        if bar.contentView !== view { bar.contentView = view }
         bar.place(rect)
         if m.open {
             let size = detailView.fittingSize

@@ -46,6 +46,7 @@ try
     else File.CreateSymbolicLink(fake, Environment.ProcessPath);
     Environment.SetEnvironmentVariable("CODEX_HOME", root);
     Environment.SetEnvironmentVariable("CODEX_CLI_PATH", fake);
+    LayoutTests.Run(root, Check);
     var reply = await Codex.Fetch(null);
     Check(reply?.Window(10080)?.Left == 92, "CLI handshake and quota response");
     var folder = Directory.CreateDirectory(Path.Combine(root, "sessions", "2026")).FullName;
