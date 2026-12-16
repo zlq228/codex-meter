@@ -1,4 +1,4 @@
-Codex Meter 1.4.0  ·  Windows x64 Preview  ·  Windows 10 / 11
+Codex Meter 1.4.5  ·  Windows x64 Preview  ·  Windows 10 / 11
 .NET Framework 4.8 / 4.8.1
 
 1. 请核对 GitHub 发布页的 SHA-256。此预览版未经代码签名，尚未在 Windows 实机验证。

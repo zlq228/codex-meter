@@ -2,6 +2,20 @@
 
 **这周还剩多少额度？当前对话还能放下多少内容？** 看一眼标题栏就知道。点开任意指标，展开详情，再点另一项直接切换。
 
+## 让 AI 帮你安装
+
+复制这句话给能下载文件、操作本机的 AI，例如 Codex 桌面端。
+
+```text
+请在本机安装或更新 Codex Meter（https://github.com/zlq228/codex-meter）。
+按仓库的 INSTALL.md 下载适合本机的最新正式版，核对 SHA-256 并备份旧版。
+安装后启动并检查额度。登录和系统授权由我本人操作。
+```
+
+同名项目较多，也可以直接告诉 AI「安装 GitHub 上的 `zlq228/codex-meter`」。[查看安装指南](INSTALL.md) · [下载校验文件](https://github.com/zlq228/codex-meter/releases/latest/download/SHA256SUMS)
+
+## 手动下载
+
 | 系统 | 下载 | 安装与配置 |
 | --- | --- | --- |
 | macOS 13+ | [**下载 Mac 通用版 ↓**](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-macOS.zip) | [Apple Silicon / Intel](docs/SETUP.md) |
@@ -11,7 +25,7 @@
 
 ![Codex Meter 在标题栏展示每周与五小时额度、上下文剩余、回复速度，并展开本机 Token 统计和 14 天趋势](docs/overview.png)
 
-*图为 macOS 版，使用模拟会话和用量。两个平台均为简体中文。Windows 版已通过数据逻辑测试，尚未在 Windows 桌面实测。*
+*图为 macOS 版，使用模拟会话和用量。两个平台均为简体中文。Windows 版已通过数据和布局逻辑测试，尚未在 Windows 桌面实测。*
 
 ## Windows 首次使用
 
@@ -34,7 +48,7 @@
 | ⚡ tok/s | 最近完成的一段回复平均每秒输出多少 Token，以及这段回复用时多久。 |
 | 紫色柱状图 | 今天、近 7 天、本月、全部用量。悬停柱形图可查看近 14 天每天的用量。 |
 
-**标题太长怎么办？** 窗口变窄时，状态条逐步收起，最后只留一个小圆环。连圆环都放不下时，从 Mac 菜单栏或 Windows 系统托盘的仪表图标打开「查看用量详情」。空间恢复后，完整状态条会自动回来。
+**标题太长怎么办？** 拉宽右侧标签页或缩窄窗口时，状态条先收起累计 Token 数字，尽量保留 ⚡ 输出速度，空间很小时只留一个小圆环。拖动窗口或右侧分隔线时，状态条会短暂隐藏，松手后重新定位。连圆环都放不下时，从 Mac 菜单栏或 Windows 系统托盘的仪表图标打开「查看用量详情」。空间恢复后，完整状态条会自动回来。
 
 ## 数据和隐私
 
@@ -49,7 +63,7 @@
 
 ### Windows
 
-Windows 应用位于 `Windows/`。在装有 .NET 8 SDK 和 .NET Framework 4.8 Developer Pack 的 Windows 开发环境中，从仓库根目录运行以下命令。应用生成在 `Windows/bin/Release/net48/`。第二条命令运行跨平台数据测试，使用模拟 CLI 和临时会话。
+Windows 应用位于 `Windows/`。在装有 .NET 8 SDK 和 .NET Framework 4.8 Developer Pack 的 Windows 开发环境中，从仓库根目录运行以下命令。应用生成在 `Windows/bin/Release/net48/`。第二条命令运行跨平台数据与布局测试，使用模拟 CLI、临时会话和 SQLite 数据库。
 
 ```powershell
 dotnet build Windows/CodexMeter.csproj -c Release

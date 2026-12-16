@@ -2,6 +2,21 @@
 
 See your remaining Codex quota, context space and recent output speed in the title bar. Select a metric to open its details, switch directly to another metric, or select it again to close.
 
+## Ask a local AI assistant to install it
+
+Copy this prompt into an assistant that can download files and run apps on your computer. Use the full project name `zlq228/codex-meter` to distinguish it from similarly named tools.
+
+```text
+Install or update https://github.com/zlq228/codex-meter on this computer.
+Follow INSTALL.md, choose the latest release for my OS and verify SHA-256.
+Back up the old version, launch the new one and check quota visibility.
+Leave sign-in and system permissions to me.
+```
+
+[Installation guide in Chinese](INSTALL.md) · [SHA256SUMS](https://github.com/zlq228/codex-meter/releases/latest/download/SHA256SUMS)
+
+## Manual download
+
 [**Download for macOS**](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-macOS.zip) · [**Windows x64 preview**](https://github.com/zlq228/codex-meter/releases/latest/download/CodexMeter-Windows-x64.zip) · [Release notes and checksums](https://github.com/zlq228/codex-meter/releases/latest) · [简体中文](README.md)
 
 ![A sample Codex title bar and the local 14-day token usage panel](docs/overview.png)
@@ -10,7 +25,7 @@ The preview uses synthetic data. The app UI is in Simplified Chinese. The univer
 
 ## Windows 10 / 11 x64 preview
 
-The Windows build is unsigned. Its data tests ran on macOS, and the desktop UI still needs Windows testing. It requires [.NET Framework 4.8 or 4.8.1](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48). Check the download source and compare `Get-FileHash .\CodexMeter-Windows-x64.zip` in PowerShell with the Windows entry in **SHA256SUMS**. Extract all files together. Launch desktop Codex, sign in and run **CodexMeter.exe**. Keep the adjacent configuration file.
+The Windows build is unsigned. Its data and layout tests ran on macOS, and the desktop UI still needs Windows testing. It requires [.NET Framework 4.8 or 4.8.1](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48). Check the download source and compare `Get-FileHash .\CodexMeter-Windows-x64.zip` in PowerShell with the Windows entry in **SHA256SUMS**. Extract all files together. Launch desktop Codex, sign in and run **CodexMeter.exe**. Keep the adjacent configuration file.
 
 The strip follows a foreground **Codex.exe** window. Left-click the tray icon for details or right-click to adjust placement and exit. If the CLI cannot be located, set `CODEX_CLI_PATH` to the absolute path of your trusted CLI executable before starting Meter. The default data folder is `%USERPROFILE%\.codex`. Windows reads its own session history, not WSL home directories. Quit from the tray before replacing or removing the extracted folder.
 
