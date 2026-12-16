@@ -47,7 +47,9 @@ namespace CodexMeter
         Snapshot data = new Snapshot();
         Bucket quota;
         Host host, measured;
-        string route, pinned;
+        string route, pinned, lastDesktop, selectedDesktop;
+        MatchKind lastKind;
+        bool allowBundle;
         int tab = -1, period = 3, shift;
         bool manual, scanning, fetching, measuring, ready, dirty = true;
         DateTime lastQuota;
@@ -73,9 +75,15 @@ namespace CodexMeter
             panel.Deactivated += (s,e) => { if (manual && !selecting) ClosePanel(); };
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("查看用量详情", null, (s,e) => OpenTray());
+            menu.Items.Add("检查 Windows 兼容性", null, (s,e) => CheckCompatibility());
+            menu.Items.Add("手动选择桌面程序…", null, (s,e) => SelectDesktop());
             menu.Items.Add("左移 4 点", null, (s,e) => { shift -= 4; dirty = true; });
             menu.Items.Add("右移 4 点", null, (s,e) => { shift = Math.Min(4, shift+4); dirty = true; });
-            menu.Items.Add("恢复位置与自动跟随", null, (s,e) => { shift = 0; pinned = null; dirty = true; });
+            menu.Items.Add("恢复位置与自动跟随", null, (s,e) => {
+                shift = 0; pinned = null; dirty = true;
+                selectedDesktop = null;
+                if (lastKind == MatchKind.Selected) { lastDesktop = null; lastKind = MatchKind.None; }
+            });
             menu.Items.Add("退出 Codex Meter", null, (s,e) => Application.Current.Shutdown());
             tray = new Forms.NotifyIcon { Text = "Codex Meter", Visible = true, ContextMenuStrip = menu,
                 Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location) };
@@ -84,6 +92,51 @@ namespace CodexMeter
             timer.Tick += (s,e) => Tick();
             timer.Start();
             pointer.Tick += (s,e) => PointerChanged();
+        }
+
+        void SelectDesktop()
+        {
+            using (var dialog = new Forms.OpenFileDialog {
+                Title = "选择可信的 Codex 桌面程序（仅本次运行，不会启动它）",
+                Filter = "桌面程序 (*.exe)|*.exe", RestoreDirectory = true
+            })
+            {
+                if (dialog.ShowDialog() != Forms.DialogResult.OK) return;
+                if (!Codex.IsGui(dialog.FileName) || string.Equals(dialog.FileName,
+                    System.Reflection.Assembly.GetExecutingAssembly().Location, StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("请选择本机可读取的桌面程序，不能选择 CLI、快捷方式或 Meter 自身。", "Codex Meter");
+                    return;
+                }
+                selectedDesktop = dialog.FileName;
+                MessageBox.Show("请切到已打开的目标窗口。只匹配选定路径，不会从该目录自动查找 CLI。"
+                    + "选择「恢复位置与自动跟随」或退出 Meter 即可取消。", "Codex Meter");
+            }
+        }
+
+        void CheckCompatibility()
+        {
+            // Opening the tray changes the foreground window. Use the last validated
+            // desktop rather than inspecting the tray or logging a conversation title.
+            string name = System.IO.Path.GetFileName(lastDesktop);
+            string desktop = lastKind == MatchKind.None ? "尚未识别，请切到 Codex 或手动选择桌面程序" :
+                (name ?? "路径受保护") + " · " + (lastKind == MatchKind.Package ? "安装包" :
+                    lastKind == MatchKind.Product ? "产品信息" : lastKind == MatchKind.Selected ? "手动选择" : "标准桌面版");
+            string cli = Codex.FindCli(lastDesktop, allowBundle);
+            string source = cli == null ? "未找到可用的命令行程序" :
+                cli.EndsWith(@"\resources\codex.exe", StringComparison.OrdinalIgnoreCase)
+                ? "已找到应用内置 CLI" : "已找到独立 CLI";
+            string key = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CODEX_METER_CLI_PATH"))
+                ? "CODEX_CLI_PATH" : "CODEX_METER_CLI_PATH";
+            string setting = Environment.GetEnvironmentVariable(key);
+            string status = string.IsNullOrWhiteSpace(setting) ? "未设置" :
+                Codex.IsCli(setting, lastDesktop) ? "指向命令行程序" : "路径不可用，Meter 已跳过";
+            string result = fetching ? "正在查询" : Codex.Suspended(cli) ? "CLI 未能初始化，已暂停重试。检查路径后重启 Meter" :
+                quota != null ? "已取得额度数据" : "暂无数据";
+            MessageBox.Show("最近识别的窗口　" + desktop + "\n命令行程序　" + source +
+                "\n" + key + "　" + status + "\n额度查询　" + result +
+                "\n\n此检查不测试聊天服务连接，也不会改动系统设置。",
+                "Codex Meter · Windows 兼容性", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         void Theme()
@@ -223,7 +276,7 @@ namespace CodexMeter
             if (manual) { Refresh(); if (dirty && !panel.IsMouseOver) { Details(); dirty = false; } return; }
             IntPtr foreground = Host.GetForegroundWindow();
             bool ours = Own(foreground);
-            var next = Host.Read(ours && host != null ? host.Handle : foreground, scale);
+            var next = Host.Read(ours && host != null ? host.Handle : foreground, scale, selectedDesktop);
             if (next == null)
             {
                 strip.Hide();
@@ -237,7 +290,7 @@ namespace CodexMeter
             bool changed = next.Handle != host?.Handle || next.Title != host?.Title;
             if (changed || next.Width != host.Width || next.Height != host.Height || next.X != host.X || next.Y != host.Y)
             {
-                if (next.Path != null && host?.Path == null && quota == null) quotaAt = DateTime.MinValue;
+                if (next.Path != null && next.Path != lastDesktop && quota == null) quotaAt = DateTime.MinValue;
                 if (changed)
                 {
                     pinned = route = null;
@@ -262,6 +315,9 @@ namespace CodexMeter
             if (tab >= 0 && !ours && !strip.IsMouseOver && !panel.IsMouseOver &&
                 Mouse.LeftButton == MouseButtonState.Pressed) ClosePanel();
             host = next;
+            lastDesktop = next.Path;
+            lastKind = next.Kind;
+            allowBundle = next.AllowBundle;
             if (!pointer.IsEnabled) pointer.Start();
             if (tracking || Now < settleUntil) { strip.Hide(); return; }
             var active = motion.Resolve(layout.Open, Now);
@@ -303,7 +359,7 @@ namespace CodexMeter
         void Refresh()
         {
             if (!scanning && DateTime.UtcNow >= scanAt) ReadLocal();
-            if (!fetching && DateTime.UtcNow >= quotaAt) ReadQuota(host?.Path);
+            if (!fetching && DateTime.UtcNow >= quotaAt) ReadQuota(lastDesktop, allowBundle);
         }
 
         async void ReadLocal()
@@ -319,10 +375,10 @@ namespace CodexMeter
             finally { scanAt = DateTime.UtcNow.AddSeconds(2); scanning = false; dirty = true; }
         }
 
-        async void ReadQuota(string desktop)
+        async void ReadQuota(string desktop, bool bundled)
         {
             fetching = true;
-            try { quota = await Task.Run(() => Codex.Fetch(desktop)); lastQuota = DateTime.UtcNow; }
+            try { quota = await Task.Run(() => Codex.Fetch(desktop, bundled)); lastQuota = DateTime.UtcNow; }
             catch (Exception) { quota = null; }
             finally
             {

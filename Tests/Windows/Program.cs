@@ -9,6 +9,12 @@ using System.Text;
 if (args.Length > 0 && args[0] == "app-server")
 {
     if (!Console.ReadLine().Contains("\"initialize\"")) return;
+    if (Environment.GetEnvironmentVariable("METER_TEST_NO_INIT") == "1")
+    {
+        File.AppendAllText(Path.Combine(Codex.Home, "attempts"), "x");
+        Console.WriteLine("""{"id":2,"result":{"rateLimits":{"primary":{"windowDurationMins":10080,"usedPercent":8}}}}""");
+        return;
+    }
     Console.WriteLine("""{"id":1,"result":{"userAgent":"test"}}""");
     if (!Console.ReadLine().Contains("\"initialized\"") ||
         !Console.ReadLine().Contains("account/rateLimits/read")) return;
@@ -45,10 +51,19 @@ try
     if (OperatingSystem.IsWindows()) fake = Environment.ProcessPath;
     else File.CreateSymbolicLink(fake, Environment.ProcessPath);
     Environment.SetEnvironmentVariable("CODEX_HOME", root);
-    Environment.SetEnvironmentVariable("CODEX_CLI_PATH", fake);
+    CompatibilityTests.Run(root, Check);
     LayoutTests.Run(root, Check);
-    var reply = await Codex.Fetch(null);
+    var reply = await Codex.ReadQuota(fake);
     Check(reply?.Window(10080)?.Left == 92, "CLI handshake and quota response");
+    Check(!Codex.Suspended(fake), "confirmed CLI can refresh again");
+    Environment.SetEnvironmentVariable("METER_TEST_NO_INIT", "1");
+    try
+    {
+        Check(await Codex.ReadQuota(fake) == null && Codex.Suspended(fake), "reject quota before initialization");
+        Check(await Codex.ReadQuota(fake) == null && File.ReadAllText(Path.Combine(root,"attempts")) == "x",
+            "failed handshake never relaunches the same path");
+    }
+    finally { Environment.SetEnvironmentVariable("METER_TEST_NO_INIT", null); }
     var folder = Directory.CreateDirectory(Path.Combine(root, "sessions", "2026")).FullName;
     var archived = Directory.CreateDirectory(Path.Combine(root, "archived_sessions")).FullName;
     var path = Path.Combine(folder, "a.jsonl");

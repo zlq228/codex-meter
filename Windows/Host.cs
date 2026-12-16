@@ -36,9 +36,11 @@ namespace CodexMeter
 
         public IntPtr Handle;
         public string Title, Path;
+        public MatchKind Kind;
+        public bool AllowBundle => Kind == MatchKind.Package || Kind == MatchKind.Classic;
         public double X, Y, Width, Height, Scale;
         public readonly List<HeaderControl> Controls = new List<HeaderControl>();
-        public static Host Read(IntPtr hwnd, double scale)
+        public static Host Read(IntPtr hwnd, double scale, string selected)
         {
             if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r) || r.Bottom-r.Top < 300*scale) return null;
             GetWindowThreadProcessId(hwnd, out int pid);
@@ -46,15 +48,14 @@ namespace CodexMeter
             {
                 using (var proc = Process.GetProcessById(pid))
                 {
-                    if (!string.Equals(proc.ProcessName, "Codex", StringComparison.OrdinalIgnoreCase)) return null;
+                    var kind = DesktopIdentity.Read(proc, selected, out string path);
+                    if (kind == MatchKind.None) return null;
                     var buffer = new StringBuilder(1024);
                     GetWindowText(hwnd, buffer, buffer.Capacity);
                     var name = buffer.ToString();
                     if (string.IsNullOrWhiteSpace(name)) return null;
-                    var h = new Host { Handle = hwnd, Title = name, Scale = scale, X = r.Left/scale,
+                    return new Host { Handle = hwnd, Title = name, Path = path, Kind = kind, Scale = scale, X = r.Left/scale,
                         Width = (r.Right-r.Left)/scale, Height = (r.Bottom-r.Top)/scale, Y = r.Top/scale + (IsZoomed(hwnd) ? 8 : 0) };
-                    try { h.Path = proc.MainModule.FileName; } catch (System.ComponentModel.Win32Exception) { }
-                    return h;
                 }
             }
             catch (ArgumentException) { return null; }

@@ -83,7 +83,8 @@ namespace CodexMeter
         }
 
         public static bool ToggleHit(double x, double y, double window) =>
-            Math.Abs(window - Caption - 24 - x) <= 14 && y >= 9 && y <= 37;
+            (Math.Abs(window - Caption - 24 - x) <= 14 && y >= 9 && y <= 37) ||
+            (Math.Abs(window - 28 - x) <= 14 && y >= 46 && y <= 74);
 
         public static double? Place(double left, double right, double width, int shift)
         {
@@ -95,7 +96,7 @@ namespace CodexMeter
 
         public static bool DragHandle(double x, double y, double width, double height, double? divider) =>
             x >= -8 && x <= width+8 && y >= -8 && y <= height+8 &&
-            (y <= 48 || x <= 8 || x >= width-8 || y >= height-8 ||
+            (y <= 48 || ToggleHit(x,y,width) || x <= 8 || x >= width-8 || y >= height-8 ||
              divider.HasValue && Math.Abs(x-divider.Value) <= 9);
     }
 

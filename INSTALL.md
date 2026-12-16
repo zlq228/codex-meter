@@ -35,6 +35,12 @@ if ($lines.Count -ne 1 -or (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Ha
 - **Windows**　完整解压到用户自己的目录，例如 `%LOCALAPPDATA%\Programs\CodexMeter`。保留 `CodexMeter.exe.config` 与 `CodexMeter.exe` 在同一目录，再启动后者。查看系统托盘，也可检查隐藏图标。此预览版未签名，尚未在 Windows 桌面实测。[Windows 配置指南](https://github.com/zlq228/codex-meter/blob/main/docs/WINDOWS.md)
 - 若系统拦截，交给用户本人查看提示和决定是否信任。不要移除隔离标记、绕过安全检查或自动授权。不要索取 API Key、读取登录令牌或上传会话记录。
 
+## Windows 无法确定下载渠道时
+
+先退出旧版 Meter，单独打开客户端，确认能加载对话。若客户端已经反复刷新，请暂缓启动 Meter，先排查客户端。正常时将 Codex 或 ChatGPT Work 切到前台，再用托盘的「检查 Windows 兼容性」查看结果。识别失败时，可由用户在「手动选择桌面程序…」指定可信的桌面端文件。选择仅在本次运行有效。
+
+桌面窗口与额度查询分开检查。不要把桌面程序配置为 CLI，不要重命名文件、修改系统 PATH、代理或客户端设置。必要时只在本次 PowerShell 会话里把 `$env:CODEX_METER_CLI_PATH` 指向可信的命令行 `codex.exe`，再从同一会话启动 Meter。无法确认来源时，保留托盘和本地统计功能并说明缺失项。
+
 ## 确认安装成功
 
 1. 打开 Codex 桌面端，让用户登录自己的账号，切到有过回复的本地对话。Meter 使用本机 Codex CLI 的登录状态查询额度。若额度显示「—」，检查 CLI 是否可用、是否登录了预期账号。

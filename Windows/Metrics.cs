@@ -189,7 +189,7 @@ namespace CodexMeter
         public static string Normalize(string title)
         {
             var text = (title ?? "").Trim();
-            foreach (var app in new[] { "Codex", "ChatGPT" })
+            foreach (var app in new[] { "Codex", "ChatGPT", "ChatGPT Work" })
             {
                 if (text == app) return "";
                 foreach (var sep in new[] { " - ", " — ", " – ", " | " })

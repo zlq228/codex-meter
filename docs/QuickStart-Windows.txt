@@ -1,13 +1,19 @@
-Codex Meter 1.4.5  ·  Windows x64 Preview  ·  Windows 10 / 11
+Codex Meter 1.4.6  ·  Windows x64 Preview  ·  Windows 10 / 11
 .NET Framework 4.8 / 4.8.1
 
-1. 请核对 GitHub 发布页的 SHA-256。此预览版未经代码签名，尚未在 Windows 实机验证。
-2. 将全部文件解压到同一个文件夹。启动 Windows 桌面版 Codex，登录并打开本地对话。
-3. 双击 CodexMeter.exe，切回 Codex。点击任一指标查看详情。
-4. 通知区域里的仪表图标可左键查看用量，右键调整位置或退出。
+1. 请先核对发布页上的 SHA-256。此预览版未经代码签名，尚未在 Windows 实机验证。
+2. 从托盘退出旧版 Meter。先单独启动 Codex，确认可以打开已有对话。若客户端一直刷新，请先保持 Meter 退出，查看下面的排查说明。
+3. 将 ZIP 完整解压到新文件夹，保留 .exe.config 文件。双击 CodexMeter.exe，切回 Codex，点击任一指标查看详情。
+4. 通知区域里的仪表图标可左键查看用量，右键选择「检查 Windows 兼容性」，可查看最近识别的窗口、CLI 和额度查询状态。
 5. 额度读取本机 Codex CLI 登录状态，无需额外 API Key。缺少统计时请参考配置指南。
 
-https://github.com/zlq228/codex-meter/blob/main/docs/WINDOWS.md
+遇到聊天持续加载时
+
+先退出 Meter，检查同一账号能否在 https://chatgpt.com/ 加载已有对话，再对比手机热点和原网络。
+若只有桌面端异常，请保存未发送的内容后彻底退出并重新打开桌面端。先不要删除 .codex、重置应用或修改系统环境变量。
+一旦 Meter 启动后可以稳定复现异常，请退出 Meter，保留旧版目录，记录操作顺序和兼容性检查结果。请勿分享账号、聊天内容或凭据。
+若无法识别窗口，右键托盘图标，选择「手动选择桌面程序…」并指定可信的桌面端 .exe。切回已打开的窗口。选择仅本次运行有效。
+查询额度请使用可信的命令行 codex.exe。必要时只在当前 PowerShell 会话设置 CODEX_METER_CLI_PATH，再启动 Meter。勿选桌面程序。CLI 未初始化时会暂停重试该路径，请检查后重启 Meter。
 
 This unsigned preview has not been tested on a Windows desktop.
 Verify the release checksum and extract the whole ZIP. Open desktop Codex,

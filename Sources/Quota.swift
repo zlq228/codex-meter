@@ -53,7 +53,7 @@ struct Quota {
                 data.append(10)
                 try input.fileHandleForWriting.write(contentsOf:data)
             }
-            try send(["method":"initialize","id":1,"params":["clientInfo":["name":"codex_meter","version":"1.4.5"]]])
+            try send(["method":"initialize","id":1,"params":["clientInfo":["name":"codex_meter","version":"1.4.6"]]])
             var buf = Data()
             while buf.count < 4_000_000 {
                 let chunk = output.fileHandleForReading.availableData

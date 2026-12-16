@@ -7,5 +7,6 @@
     <Compile Include="../../Windows/Metrics.cs" Link="Metrics.cs" />
     <Compile Include="../../Windows/Codex.cs" Link="Codex.cs" />
     <Compile Include="../../Windows/Titlebar.cs" Link="Titlebar.cs" />
+    <Compile Include="../../Windows/DesktopIdentity.cs" Link="DesktopIdentity.cs" />
   </ItemGroup>
 </Project>
