@@ -25,7 +25,6 @@ final class Model: ObservableObject {
     @Published var routeID: String?
     @Published var pinned = ""
     @Published var tab = 0
-    @Published var compact = 0
     @Published var measured = false
     @Published var open = false
     @Published var period = 3

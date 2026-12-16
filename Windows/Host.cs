@@ -20,10 +20,24 @@ namespace CodexMeter
         [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out Bounds rect);
         [DllImport("user32")] static extern bool IsZoomed(IntPtr window);
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct Point { public int X, Y; }
+        [DllImport("user32")] static extern bool GetCursorPos(out Point point);
+        [DllImport("user32")] static extern short GetAsyncKeyState(int key);
+
+        public static bool LeftDown => (GetAsyncKeyState(1) & 0x8000) != 0;
+        public bool Pointer(out double x, out double y)
+        {
+            bool ok = GetCursorPos(out var point);
+            x = point.X / Scale - X;
+            y = point.Y / Scale - Y;
+            return ok;
+        }
+
         public IntPtr Handle;
         public string Title, Path;
-        public double X, Y, Width, Scale;
-        public double Start, End;
+        public double X, Y, Width, Height, Scale;
+        public readonly List<HeaderControl> Controls = new List<HeaderControl>();
         public static Host Read(IntPtr hwnd, double scale)
         {
             if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r) || r.Bottom-r.Top < 300*scale) return null;
@@ -38,7 +52,7 @@ namespace CodexMeter
                     var name = buffer.ToString();
                     if (string.IsNullOrWhiteSpace(name)) return null;
                     var h = new Host { Handle = hwnd, Title = name, Scale = scale, X = r.Left/scale,
-                        Width = (r.Right-r.Left)/scale, Y = r.Top/scale + (IsZoomed(hwnd) ? 8 : 0) };
+                        Width = (r.Right-r.Left)/scale, Height = (r.Bottom-r.Top)/scale, Y = r.Top/scale + (IsZoomed(hwnd) ? 8 : 0) };
                     try { h.Path = proc.MainModule.FileName; } catch (System.ComponentModel.Win32Exception) { }
                     return h;
                 }
@@ -51,15 +65,14 @@ namespace CodexMeter
         // Run on a worker thread. Inspect geometry only, never text in the editor.
         public void Measure()
         {
-            double left = 250, right = Width - 150;
-            bool actions = false;
+            var elapsed = Stopwatch.StartNew();
             try
             {
                 var queue = new Queue<AutomationElement>();
                 queue.Enqueue(AutomationElement.FromHandle(Handle));
                 var walker = TreeWalker.ControlViewWalker;
                 int budget = 140;
-                while (queue.Count != 0 && budget > 0)
+                while (queue.Count != 0 && budget > 0 && elapsed.ElapsedMilliseconds < 350)
                 {
                     var parent = queue.Dequeue();
                     for (var item = walker.GetFirstChild(parent); item != null && --budget > 0;
@@ -72,20 +85,19 @@ namespace CodexMeter
                         if (top > 40 || pos.Bottom / Scale <= Y) continue;
                         if (pos.Height / Scale <= 50 && top >= -4 &&
                             (kind == ControlType.Button || kind == ControlType.Text ||
+                             kind == ControlType.CheckBox || kind == ControlType.TabItem ||
                              kind == ControlType.MenuItem || kind == ControlType.SplitButton))
                         {
                             var x = pos.Left / Scale - X;
                             var end = pos.Right / Scale - X;
-                            if (x < Width/2) left = Math.Max(left, end+10);
-                            else if (x < Width-150) { right = Math.Min(right, x); actions = true; }
+                            if (end > 0 && x < Width && end-x >= 10 && end-x < Width)
+                                Controls.Add(new HeaderControl(x, end));
                         }
                         else if (kind != ControlType.Button && kind != ControlType.Text) queue.Enqueue(item);
                     }
                 }
             }
-            catch (Exception) { actions = false; } // The foreground window may have closed.
-            Start = left;
-            End = actions ? right : Width - 470;
+            catch (Exception) { Controls.Clear(); } // The foreground window may have closed.
         }
     }
 }

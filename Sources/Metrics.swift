@@ -224,27 +224,62 @@ final class Scanner {
 }
 
 
-// Read just the desktop navigation record. Only a single signed-in local route
+// Read navigation and panel state together. Only a single signed-in local route
 // is usable without a window title. Never guess by log modification time.
 struct DesktopRoute {
     var root: URL = home
-    func read() -> String? {
+    func read() -> (id: String, rightPanelOpen: Bool?, panelFraction: Double, sidebarWidth: Double)? {
         var db: OpaquePointer?, stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt); sqlite3_close(db) }
         let path = root.appendingPathComponent(".codex-global-state.sqlite").path
         let sql = """
-            SELECT value FROM settings WHERE key='desktop-last-route-v1'
-            AND scope LIKE 'electron-owner-atoms:%' AND scope!='electron-owner-atoms:signed-out'
+            SELECT r.value,
+                   (SELECT value FROM settings WHERE scope=r.scope AND key='app-shell:right-panel-width:v3'),
+                   (SELECT value FROM settings WHERE scope=r.scope AND key='sidebar-width')
+            FROM settings AS r WHERE r.key='desktop-last-route-v1'
+            AND r.scope LIKE 'electron-owner-atoms:%' AND r.scope!='electron-owner-atoms:signed-out'
             """
         guard sqlite3_open_v2(path,&db,SQLITE_OPEN_READONLY,nil) == SQLITE_OK,
               sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK,
               sqlite3_step(stmt) == SQLITE_ROW, let bytes = sqlite3_column_text(stmt,0) else { return nil }
         let data = Data(String(cString:bytes).utf8)
+        let fraction = sqlite3_column_double(stmt,1)
+        let sidebar = sqlite3_column_double(stmt,2)
         guard sqlite3_step(stmt) == SQLITE_DONE,
               let obj = try? JSONSerialization.jsonObject(with:data,options:.fragmentsAllowed),
               let route = (obj as? String) ?? ((obj as? Object)?["route"] as? String),
               route.hasPrefix("/local/") else { return nil }
         let id = String(route.dropFirst(7).prefix(36))
-        return UUID(uuidString:id) == nil ? nil : id.lowercased()
+        guard UUID(uuidString:id) != nil, let db else { return nil }
+        return (id.lowercased(), rightPanelOpen(db, thread:id.lowercased()),
+                (0...1).contains(fraction) ? fraction : 0,
+                (1...2000).contains(sidebar) ? sidebar : 240)
+    }
+
+    private func rightPanelOpen(_ db: OpaquePointer, thread: String) -> Bool? {
+        // Select only layout flags, not tab contents. Missing thread state
+        // means the default closed panel. An unreadable record is unknown.
+        let sql = """
+            SELECT json_type(value,'$.topology.tabsHidden'),
+                   json_type(value,'$.topology.right.open')
+            FROM settings WHERE scope='atom' AND key=?1
+            """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return nil }
+        return ("thread-tab-routes-v1:" + thread).withCString { key -> Bool? in
+            guard sqlite3_bind_text(stmt,1,key,-1,nil) == SQLITE_OK else { return nil }
+            defer { sqlite3_clear_bindings(stmt) }
+            switch sqlite3_step(stmt) {
+            case SQLITE_DONE: return false
+            case SQLITE_ROW:
+                let hidden = sqlite3_column_text(stmt,0).map { String(cString:$0) }
+                let open = sqlite3_column_text(stmt,1).map { String(cString:$0) }
+                if hidden == "true" { return false }
+                if open == "true" { return true }
+                return open == "false" ? false : nil
+            default: return nil
+            }
+        }
     }
 }

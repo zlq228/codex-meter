@@ -31,7 +31,17 @@ namespace CodexMeter
 
         readonly Window strip = PanelWindow(), panel = PanelWindow();
         readonly Forms.NotifyIcon tray;
-        readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+        readonly DispatcherTimer pointer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        DesktopLayout layout = new DesktopLayout();
+        PanelMotion motion = new PanelMotion();
+        int generation;
+        double nextLayout, settleUntil, animationUntil, downX, downY, dividerOffset, lastPanelWidth;
+        bool readingLayout, layoutReady, pressed, tracking, dividerDrag;
+        bool? open;
+        double Now => clock.Elapsed.TotalSeconds;
+        double PanelWidth => motion.Width(layout.Width(host.Width), Now);
         readonly Scanner scanner = new Scanner();
         readonly double scale;
         Snapshot data = new Snapshot();
@@ -73,6 +83,7 @@ namespace CodexMeter
             Theme();
             timer.Tick += (s,e) => Tick();
             timer.Start();
+            pointer.Tick += (s,e) => PointerChanged();
         }
 
         void Theme()
@@ -114,6 +125,93 @@ namespace CodexMeter
         bool Own(IntPtr h) => h != IntPtr.Zero &&
             (new WindowInteropHelper(strip).Handle == h || new WindowInteropHelper(panel).Handle == h);
 
+        void InvalidateHeader()
+        {
+            generation++;
+            measured = null;
+            measureAt = DateTime.MinValue;
+            nextLayout = 0;
+            dirty = true;
+        }
+
+        // Only watch the primary button while attached to Codex. Do not interrupt
+        // text selection, scrolling, or clicks on the meter itself.
+        void PointerChanged()
+        {
+            if (host == null || manual) return;
+            if (settleUntil > 0 && Now >= settleUntil)
+            {
+                settleUntil = 0;
+                Tick();
+                return;
+            }
+            if (animationUntil > 0 && Now >= animationUntil)
+            {
+                animationUntil = 0;
+                Tick();
+                return;
+            }
+            bool down = Host.LeftDown;
+            if (pressed == down) return;
+            pressed = down;
+            if (down)
+            {
+                if (Host.GetForegroundWindow() != host.Handle || strip.IsMouseOver || panel.IsMouseOver ||
+                    !host.Pointer(out downX, out downY)) return;
+                double? divider = open == true ? host.Width - PanelWidth : (double?)null;
+                if (!Titlebar.DragHandle(downX, downY, host.Width, host.Height, divider)) return;
+                dividerOffset = downX - divider.GetValueOrDefault();
+                dividerDrag = divider.HasValue && Math.Abs(dividerOffset) <= 9;
+                tracking = true;
+                InvalidateHeader();
+                strip.Hide();
+                ClosePanel();
+                return;
+            }
+            if (!tracking) return;
+            tracking = false;
+            double now = Now;
+            if (host.Pointer(out double x, out double y))
+            {
+                if (dividerDrag && Math.Abs(downX - x) >= 2)
+                    motion.Drop(host.Width - x + dividerOffset, now);
+                else if (Titlebar.ToggleHit(downX, downY, host.Width) && Titlebar.ToggleHit(x, y, host.Width))
+                {
+                    motion.Toggle(open, now);
+                    animationUntil = now + PanelMotion.Animation;
+                }
+                if (Math.Abs(downX-x) >= 2 || Math.Abs(downY-y) >= 2) settleUntil = now + 0.06;
+            }
+            InvalidateHeader();
+            Tick();
+        }
+
+        async void ReadLayout()
+        {
+            int revision = generation;
+            readingLayout = true;
+            try
+            {
+                var result = await Task.Run(Catalog.Layout);
+                if (host == null || revision != generation) return;
+                if (result.Route != route)
+                {
+                    if (Snapshot.Normalize(host.Title) == "") pinned = null;
+                    if (route != null) motion = new PanelMotion();
+                }
+                if (!layoutReady || route != result.Route || layout.Open != result.Open ||
+                    layout.Fraction != result.Fraction || layout.Sidebar != result.Sidebar)
+                {
+                    InvalidateHeader();
+                }
+                route = result.Route;
+                layout = result;
+                layoutReady = true;
+                nextLayout = Now + 0.28;
+            }
+            finally { readingLayout = false; }
+        }
+
         void Tick()
         {
             if (selecting && panel.IsVisible) return;
@@ -130,24 +228,54 @@ namespace CodexMeter
             {
                 strip.Hide();
                 if (tab >= 0) ClosePanel();
+                if (host != null) InvalidateHeader();
                 host = null;
+                pointer.Stop();
+                tracking = pressed = false;
                 return;
             }
             bool changed = next.Handle != host?.Handle || next.Title != host?.Title;
-            if (changed || next.Width != host.Width || next.X != host.X || next.Y != host.Y)
+            if (changed || next.Width != host.Width || next.Height != host.Height || next.X != host.X || next.Y != host.Y)
             {
                 if (next.Path != null && host?.Path == null && quota == null) quotaAt = DateTime.MinValue;
-                if (changed) { pinned = null; route = null; scanAt = DateTime.MinValue; }
-                measured = null;
-                measureAt = DateTime.MinValue;
+                if (changed)
+                {
+                    pinned = route = null;
+                    scanAt = DateTime.MinValue;
+                    layoutReady = false;
+                    animationUntil = 0;
+                    layout = new DesktopLayout();
+                    motion = new PanelMotion();
+                    open = null;
+                    tracking = pressed = false;
+                }
+                else if (!tracking && Host.LeftDown)
+                {
+                    // Windows may consume the mouse-down when moving or snapping.
+                    pressed = tracking = true;
+                    dividerDrag = false;
+                    downX = downY = -100;
+                }
+                InvalidateHeader();
                 ClosePanel();
             }
             if (tab >= 0 && !ours && !strip.IsMouseOver && !panel.IsMouseOver &&
                 Mouse.LeftButton == MouseButtonState.Pressed) ClosePanel();
             host = next;
-            if (!measuring && DateTime.UtcNow >= measureAt) Measure(next);
+            if (!pointer.IsEnabled) pointer.Start();
+            if (tracking || Now < settleUntil) { strip.Hide(); return; }
+            var active = motion.Resolve(layout.Open, Now);
+            double width = PanelWidth;
+            if (active != open || width != lastPanelWidth)
+            {
+                open = active;
+                lastPanelWidth = width;
+                InvalidateHeader();
+            }
+            if (!readingLayout && Now >= nextLayout) ReadLayout();
+            if (!measuring && !motion.Animating(Now) && DateTime.UtcNow >= measureAt) Measure(next);
             Refresh();
-            if (!dirty || strip.IsMouseOver && strip.IsVisible && !changed) return;
+            if (!dirty) return;
             Theme();
             ShowStrip();
             if (tab >= 0 && !panel.IsMouseOver) Details();
@@ -156,18 +284,20 @@ namespace CodexMeter
 
         async void Measure(Host h)
         {
+            int revision = generation;
             measuring = true;
             try
             {
                 await Task.Run(() => h.Measure());
-                if (host != null && h.Handle == host.Handle && h.Width == host.Width &&
+                if (revision == generation && host != null && h.Handle == host.Handle && h.Width == host.Width &&
                     h.Title == host.Title && h.X == host.X && h.Y == host.Y)
                 {
                     measured = h;
                     dirty = true;
+                    measureAt = DateTime.UtcNow.AddSeconds(0.65);
                 }
             }
-            finally { measureAt = DateTime.UtcNow.AddSeconds(1); measuring = false; }
+            finally { measuring = false; }
         }
 
         void Refresh()
@@ -179,17 +309,10 @@ namespace CodexMeter
         async void ReadLocal()
         {
             scanning = true;
-            var before = host;
             try
             {
-                var result = await Task.Run(() => new { Data = scanner.Scan(Codex.Home, Catalog.Titles()), Route = Catalog.RouteId() });
-                data = result.Data;
+                data = await Task.Run(() => scanner.Scan(Codex.Home, Catalog.Titles()));
                 ready = true;
-                if (host?.Handle == before?.Handle && host?.Title == before?.Title)
-                {
-                    if (route != result.Route && Snapshot.Normalize(host?.Title) == "") pinned = null;
-                    route = result.Route;
-                }
                 if (!data.Threads.Any(t => t.Id == pinned)) pinned = null;
             }
             catch (Exception) { data = new Snapshot { Errors = 1 }; ready = false; }
@@ -243,44 +366,46 @@ namespace CodexMeter
             return grid;
         }
 
-        StackPanel Bar(int mode)
+        StackPanel Bar(BarMode mode)
         {
             var row = Row();
             var week = quota?.Window(10080);
             var shortLimit = quota?.Window(300);
             var current = Current;
+            bool labels = mode < BarMode.Percentages || mode == BarMode.Week;
             var limits = Row();
             limits.Children.Add(Ring(week?.Left, Mint));
-            if (mode < 4) limits.Children.Add(Text("周剩余 " + Percent(week?.Left)));
-            if (mode <= 1 && shortLimit != null)
+            if (mode != BarMode.Icons && mode != BarMode.Ring)
+                limits.Children.Add(Text((labels ? "周剩余 " : "") + Percent(week?.Left)));
+            if (mode <= BarMode.UsageIcon && shortLimit != null)
             {
                 limits.Children.Add(Text("  "));
                 limits.Children.Add(Ring(shortLimit.Left, Brushes.DodgerBlue));
                 limits.Children.Add(Text("5h剩余 " + Percent(shortLimit.Left)));
             }
-            row.Children.Add(ActionBox(limits, () => Toggle(mode == 4 && tab >= 0 ? tab : 0), tab == 0));
-            if (mode <= 2)
+            row.Children.Add(ActionBox(limits, () => Toggle(mode == BarMode.Ring && tab >= 0 ? tab : 0), tab == 0));
+            if (Titlebar.ShowsSpeed(mode))
             {
                 var context = Row();
                 context.Children.Add(Ring(current?.Context, Violet));
-                context.Children.Add(Text("上下文 " + Percent(current?.Context)));
+                context.ToolTip = "上下文剩余 " + Percent(current?.Context);
+                if (mode != BarMode.Icons)
+                    context.Children.Add(Text((labels ? "上下文 " : "") + Percent(current?.Context)));
                 row.Children.Add(ActionBox(context, () => Toggle(1), tab == 1));
-            }
-            if (mode == 0)
-            {
                 var speed = Row();
                 speed.Children.Add(Text("⚡ ", Brushes.DarkOrange, 14));
                 speed.Children.Add(Text((current?.Speed ?? "—") + " tok/s"));
                 row.Children.Add(ActionBox(speed, () => Toggle(2), tab == 2));
-            }
-            if (mode <= 1)
-            {
                 var usage = Row();
+                usage.ToolTip = "本机累计 Token 用量";
                 usage.Children.Add(Text("▂▄▆ ", Violet));
-                if (mode == 0) usage.Children.Add(Text(ready ? Compact(data.Sum(DateTime.MinValue).Total) : "…"));
-                usage.Children.Add(Text(tab < 0 ? " ﹀" : " ︿", muted, 10));
+                if (mode == BarMode.Full) usage.Children.Add(Text(ready ? Compact(data.Sum(DateTime.MinValue).Total) : "…"));
+                if (mode <= BarMode.UsageIcon) usage.Children.Add(Text(tab < 0 ? " ﹀" : " ︿", muted, 10));
                 row.Children.Add(ActionBox(usage, () => Toggle(3), tab == 3));
             }
+            limits.ToolTip = "周剩余 " + Percent(week?.Left) + " · 点击查看额度和重置时间";
+            if (mode >= BarMode.Compact)
+                foreach (Border button in row.Children) button.Padding = new Thickness(4,3,4,3);
             return row;
         }
 
@@ -288,19 +413,27 @@ namespace CodexMeter
         {
             var title = Snapshot.Normalize(host.Title);
             if (title == "") title = data.Threads.Find(t => t.Id == route)?.Title ?? "";
+            if (!layoutReady || (title == "" && !ready && (measured == null || measured.Controls.Count == 0)))
+            {
+                strip.Hide();
+                return;
+            }
             var label = Text(title, ink, 14);
             label.FontWeight = FontWeights.SemiBold;
             label.Measure(new Size(double.PositiveInfinity, 32));
-            var left = Math.Max(measured?.Start ?? 250, 282 + label.DesiredSize.Width);
-            var right = (measured?.End ?? host.Width - 470) - 6;
-            for (int mode = 0; mode <= 4; mode++)
+            var area = Titlebar.Space(host.Width, layout.Sidebar + 54 + label.DesiredSize.Width,
+                open, PanelWidth, measured?.Controls);
+            foreach (BarMode mode in Enum.GetValues(typeof(BarMode)))
             {
                 var content = Bar(mode);
                 content.Measure(new Size(double.PositiveInfinity, 32));
                 double width = Math.Ceiling(content.DesiredSize.Width);
-                if (width > right - left) continue;
+                var x = Titlebar.Place(area.Left, area.Right, width, shift);
+                if (!x.HasValue) continue;
+                if (strip.IsVisible && strip.IsMouseOver && strip.Left == host.X + x.Value &&
+                    strip.Top == host.Y + 9 && Math.Ceiling(strip.ActualWidth) == width) return;
                 strip.Content = content;
-                strip.Left = host.X + Math.Max(left, right-width+shift);
+                strip.Left = host.X + x.Value;
                 strip.Top = host.Y + 9;
                 if (!strip.IsVisible) strip.Show();
                 return;
