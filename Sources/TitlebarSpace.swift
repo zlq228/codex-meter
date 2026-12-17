@@ -25,6 +25,35 @@ struct PanelSizing {
     }
 }
 
+// A relaunched client can reuse a window number. Wait for repeated reads
+// of the same layout before presenting the first bar on the new window.
+struct LayoutRecovery {
+    private var pid: Int32?
+    private var window: Int?
+    private var sample: (route: String?, open: Bool?, width: CGFloat, since: TimeInterval)?
+    private(set) var ready = false
+
+    mutating func attach(pid: Int32, window: Int) -> Bool {
+        guard self.pid != pid || self.window != window else { return false }
+        self.pid = pid
+        self.window = window
+        sample = nil
+        ready = false
+        return true
+    }
+
+    mutating func observe(route: String? = nil, open: Bool?, width: CGFloat, now: TimeInterval) {
+        guard !ready else { return }
+        guard let sample, sample.route == route, sample.open == open, sample.width == width else {
+            self.sample = (route, open, width, now)
+            return
+        }
+        // A missing tab record initially looks closed. Give the client its
+        // normal save interval to restore tabs before using the wider space.
+        ready = now - sample.since >= (open == true ? PanelSwitch.animation : 0.9)
+    }
+}
+
 struct TitlebarSpace {
     let frame: CGRect
     let left: CGFloat
@@ -52,16 +81,22 @@ struct TitlebarSpace {
             let width = (String(title.prefix(256)) as NSString).size(withAttributes:[.font:font]).width
             start = max(start, frame.minX + 248 + 36 + ceil(width) + 10)
         }
-        // When AX is unavailable, reserve only the visible action group.
-        // With the panel open, the two actions sit immediately before the divider.
-        let reserved: CGFloat = rightPanelOpen == false ? 108 : panelWidth + 70
-        let limit = measured ? frame.maxX : frame.maxX - reserved
+        // Never let a partial AX tree release a known pane reservation.
+        // If SQLite is unavailable, look for the closed toolbar's Share
+        // control (108 pt from the edge, 28 pt wide), not just the toggle.
+        let hasShare = measured && rects.contains {
+            $0.minX <= frame.maxX - 100 && $0.maxX >= frame.maxX - 90
+        }
+        let closed = rightPanelOpen == false || (rightPanelOpen == nil && hasShare)
+        let reserved: CGFloat = closed ? 108 : panelWidth + 70
+        let limit = frame.maxX - reserved
         // Keep only the space between the leading group and the first
         // right-side action. Do not fill gaps inside the action group.
         var end = limit
         for rect in rects {
             if rect.maxX <= start { continue }
-            if rect.minX < frame.midX && (rect.width >= 60 || rect.minX < start + 72) {
+            let nearPane = !closed && rect.minX >= limit - 40
+            if !nearPane && rect.minX < frame.midX && (rect.width >= 60 || rect.minX < start + 72) {
                 start = max(start, rect.maxX + 10)
             } else {
                 end = min(end,rect.minX)

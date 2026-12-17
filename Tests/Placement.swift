@@ -2,6 +2,42 @@ import Cocoa
 
 @main struct Placement {
     static func main() {
+        // 1290 pt window restoring a 320 pt spreadsheet pane. The native
+        // share button starts at 900, even if AX still reports a closed pane.
+        let restored = CGRect(x:222,y:50,width:1290,height:858)
+        func control(_ x:CGFloat) -> CGRect {
+            CGRect(x:restored.minX + x,y:58,width:28,height:28)
+        }
+        for positions: [CGFloat] in [[1182,1216,1252],[1218,1252],[1252],[900,934,1252],[]] {
+            let space = TitlebarSpace(frame:restored,controls:positions.map(control),rightPanelOpen:true)
+            precondition(space.place(width:357,offset:0)?.maxX == restored.minX+894,
+                         "Restored tab must stay clear of Share")
+        }
+        let wider = TitlebarSpace(frame:restored,controls:[control(680),control(1252)],rightPanelOpen:true)
+        precondition(wider.right == restored.minX+680)
+        let partial = TitlebarSpace(frame:restored,controls:[control(1148),control(1218),control(1252)])
+        precondition(partial.right == restored.minX+900)
+        var recovery = LayoutRecovery()
+        precondition(recovery.attach(pid:12,window:7))
+        recovery.observe(open:false,width:320,now:0)
+        recovery.observe(open:false,width:320,now:0.32)
+        precondition(!recovery.ready)
+        recovery.observe(open:true,width:320,now:0.64)
+        recovery.observe(open:true,width:470,now:0.96)
+        precondition(!recovery.ready)
+        recovery.observe(open:true,width:470,now:1.28)
+        precondition(recovery.ready && !recovery.attach(pid:12,window:7))
+        precondition(recovery.attach(pid:13,window:7) && !recovery.ready)
+        recovery.observe(open:false,width:320,now:2)
+        recovery.observe(open:false,width:320,now:2.96)
+        precondition(recovery.ready)
+        precondition(recovery.attach(pid:13,window:8) && !recovery.ready)
+        recovery.observe(route:"old",open:true,width:320,now:3)
+        recovery.observe(route:"new",open:true,width:320,now:3.32)
+        precondition(!recovery.ready)
+        recovery.observe(route:"new",open:true,width:320,now:3.64)
+        precondition(recovery.ready)
+        print("Restored spreadsheet, delayed open, divider change and reused window ID passed")
         let f = CGRect(x:-1240,y:90,width:1344,height:805)
         func button(_ distance:CGFloat,_ width:CGFloat) -> CGRect {
             CGRect(x:f.maxX-distance-width,y:80,width:width,height:28)

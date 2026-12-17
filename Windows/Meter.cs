@@ -34,6 +34,7 @@ namespace CodexMeter
         readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
         readonly DispatcherTimer pointer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly LayoutRecovery recovery = new LayoutRecovery();
         DesktopLayout layout = new DesktopLayout();
         PanelMotion motion = new PanelMotion();
         int generation;
@@ -257,6 +258,11 @@ namespace CodexMeter
                 {
                     InvalidateHeader();
                 }
+                if (!recovery.Ready)
+                {
+                    recovery.Observe(result.Open, result.Width(host.Width), Now, result.Route);
+                    dirty = true;
+                }
                 route = result.Route;
                 layout = result;
                 layoutReady = true;
@@ -287,12 +293,14 @@ namespace CodexMeter
                 tracking = pressed = false;
                 return;
             }
-            bool changed = next.Handle != host?.Handle || next.Title != host?.Title;
+            bool attached = recovery.Attach(next.ProcessId, next.Handle);
+            bool changed = attached || host == null || next.Title != host.Title;
             if (changed || next.Width != host.Width || next.Height != host.Height || next.X != host.X || next.Y != host.Y)
             {
                 if (next.Path != null && next.Path != lastDesktop && quota == null) quotaAt = DateTime.MinValue;
                 if (changed)
                 {
+                    strip.Hide();
                     pinned = route = null;
                     scanAt = DateTime.MinValue;
                     layoutReady = false;
@@ -469,7 +477,7 @@ namespace CodexMeter
         {
             var title = Snapshot.Normalize(host.Title);
             if (title == "") title = data.Threads.Find(t => t.Id == route)?.Title ?? "";
-            if (!layoutReady || (title == "" && !ready && (measured == null || measured.Controls.Count == 0)))
+            if (!recovery.Ready || !layoutReady || (title == "" && !ready && (measured == null || measured.Controls.Count == 0)))
             {
                 strip.Hide();
                 return;

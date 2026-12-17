@@ -54,6 +54,8 @@ Meter identifies Codex and ChatGPT Work windows using the Windows package identi
 
 **Mac updates and removal.** Quit via the gauge → 退出 Codex Meter, then replace the app with the next download or remove it and revoke Accessibility access. Rebuilding or updating may require granting access again. Keep your Codex data folder intact.
 
+**After restarting Codex**, Meter 1.4.7 on both platforms waits for the session and tab layout to settle before showing the strip. It reserves space for a known open pane even if only some toolbar buttons are available.
+
 ## Build and test
 
 On Windows with the .NET 8 SDK and .NET Framework 4.8 Developer Pack, run the following commands.

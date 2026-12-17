@@ -57,6 +57,34 @@ internal static class LayoutTests
         }
         finally { sqlite3_close(db); }
 
+        foreach (var x in new[] { 1044, 1130, 918, 900, 684 })
+        {
+            var restored = Titlebar.Space(1290,469,true,320,new[] { new HeaderControl(x,x+28) });
+            double end = Math.Min(x,900);
+            check(restored.Right == end && Titlebar.Place(restored.Left,restored.Right,180,0) == end-186,
+                "restored spreadsheet protects the earlier of Share and panel boundary at " + x);
+        }
+        var recovery = new LayoutRecovery();
+        var handle = new IntPtr(7);
+        recovery.Attach(12,handle);
+        recovery.Observe(false,320,0);
+        recovery.Observe(false,320,0.32);
+        check(!recovery.Ready, "hide while restored tabs still look closed");
+        recovery.Observe(true,320,0.64);
+        recovery.Observe(true,470,0.96);
+        check(!recovery.Ready, "restored divider still moving");
+        recovery.Observe(true,470,1.28);
+        check(recovery.Ready && !recovery.Attach(12,handle), "show stable restored pane");
+        check(recovery.Attach(13,handle) && !recovery.Ready, "client restart reusing a window handle");
+        recovery.Observe(false,320,2);
+        recovery.Observe(false,320,2.96);
+        check(recovery.Ready && recovery.Attach(13,new IntPtr(8)) && !recovery.Ready,
+            "closed pane recovers, new window resets");
+        recovery.Observe(true,320,3,"old");
+        recovery.Observe(true,320,3.32,"new");
+        check(!recovery.Ready, "ignore samples from the previous restored chat");
+        recovery.Observe(true,320,3.64,"new");
+        check(recovery.Ready, "two consistent samples from the restored chat");
         var motion = new PanelMotion();
         motion.Toggle(false, 1);
         check(motion.Resolve(false,1.01) == true && motion.Resolve(false,1.45) == true,

@@ -42,6 +42,43 @@ namespace CodexMeter
     public class Topology { public bool? tabsHidden; public RightPane right; }
     public class RightPane { public bool? open; }
 
+    // Window handles may be reused when the client restarts. Compare both
+    // identifiers and count fresh layout reads, not timer ticks.
+    internal sealed class LayoutRecovery
+    {
+        int pid;
+        IntPtr window;
+        string route;
+        bool? open;
+        double width, since = -1;
+        public bool Ready { get; private set; }
+
+        public bool Attach(int process, IntPtr handle)
+        {
+            if (pid == process && window == handle) return false;
+            pid = process;
+            window = handle;
+            since = -1;
+            Ready = false;
+            return true;
+        }
+
+        public void Observe(bool? panelOpen, double panelWidth, double now, string currentRoute = null)
+        {
+            if (Ready) return;
+            if (since < 0 || route != currentRoute || panelOpen != open || panelWidth != width)
+            {
+                route = currentRoute;
+                open = panelOpen;
+                width = panelWidth;
+                since = now;
+                return;
+            }
+            // A missing tab record initially looks closed during restoration.
+            Ready = now - since >= (open == true ? PanelMotion.Animation : 0.9);
+        }
+    }
+
     internal struct HeaderControl
     {
         public readonly double Left, Right;
@@ -78,7 +115,7 @@ namespace CodexMeter
                 }
             }
             // An incomplete accessibility tree may contain only a tab or caption button.
-            double right = firstAction <= fallback + 24 ? firstAction : fallback;
+            double right = Math.Min(firstAction, fallback);
             return new HeaderControl(left, right);
         }
 
