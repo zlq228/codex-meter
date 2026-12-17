@@ -17,6 +17,19 @@ import SwiftUI
         m.data.days[Date()] = usage
         let bars = MeterBars(model:m)
 
+        // Replay the new-chat transition with actual SwiftUI button widths.
+        let chat = CGRect(x:0,y:0,width:1387,height:858)
+        let action = CGRect(x:1279,y:8,width:28,height:28)
+        let longText = String(repeating:"示例长消息 ",count:50)
+        let unknown = TitlebarSpace(frame:chat,controls:[action],title:longText,rightPanelOpen:false)
+        precondition(bars.fitting(unknown,offset:0) == nil)
+        let clipped = CGRect(x:248,y:8,width:802,height:28)
+        let initial = TitlebarSpace(frame:chat,controls:[clipped,action],title:longText,rightPanelOpen:false)
+        guard let (compact,rect) = bars.fitting(initial,offset:0) else { fatalError("compact bar missing") }
+        precondition(compact.rootView.style != .full && rect.minX >= 1060 && rect.maxX <= 1273)
+        let named = TitlebarSpace(frame:chat,controls:[action],title:"短标题",rightPanelOpen:false)
+        precondition(bars.fitting(named,offset:0)?.0.rootView.style == .full)
+        print("New chat: unknown -> compact -> full", rect.minX, rect.maxX)
         // Actual geometry of a 1269 pt window, with 438 pt usable after clearance.
         func choose(_ width: CGFloat) -> MeterBar.Style? {
             let frame = CGRect(x:0,y:0,width:831+width,height:805)

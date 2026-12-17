@@ -228,7 +228,7 @@ final class Scanner {
 // is usable without a window title. Never guess by log modification time.
 struct DesktopRoute {
     var root: URL = home
-    func read() -> (id: String, rightPanelOpen: Bool?, panelFraction: Double, sidebarWidth: Double)? {
+    func read() -> (id: String, rightPanelOpen: Bool?, panelFraction: Double, sidebarWidth: Double, headerTitle: String?)? {
         var db: OpaquePointer?, stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt); sqlite3_close(db) }
         let path = root.appendingPathComponent(".codex-global-state.sqlite").path
@@ -253,7 +253,23 @@ struct DesktopRoute {
         guard UUID(uuidString:id) != nil, let db else { return nil }
         return (id.lowercased(), rightPanelOpen(db, thread:id.lowercased()),
                 (0...1).contains(fraction) ? fraction : 0,
-                (1...2000).contains(sidebar) ? sidebar : 240)
+                (1...2000).contains(sidebar) ? sidebar : 240, headerTitle(id.lowercased()))
+    }
+
+    // A newly created thread has a provisional title before the first
+    // usage sample. Read just that row, independently of the log scanner.
+    private func headerTitle(_ id: String) -> String? {
+        var db: OpaquePointer?, stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt); sqlite3_close(db) }
+        let sql = "SELECT substr(COALESCE(NULLIF(trim(name),''),title),1,256) FROM threads WHERE id=?1"
+        guard sqlite3_open_v2(root.appendingPathComponent("state_5.sqlite").path,&db,SQLITE_OPEN_READONLY,nil) == SQLITE_OK,
+              sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return nil }
+        return id.withCString { key -> String? in
+            guard sqlite3_bind_text(stmt,1,key,-1,nil) == SQLITE_OK else { return nil }
+            defer { sqlite3_clear_bindings(stmt) }
+            guard sqlite3_step(stmt) == SQLITE_ROW, let text = sqlite3_column_text(stmt,0) else { return nil }
+            return String(cString:text).trimmingCharacters(in:.whitespacesAndNewlines)
+        }
     }
 
     private func rightPanelOpen(_ db: OpaquePointer, thread: String) -> Bool? {

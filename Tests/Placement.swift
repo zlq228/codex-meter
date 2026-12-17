@@ -2,6 +2,23 @@ import Cocoa
 
 @main struct Placement {
     static func main() {
+        // A new chat may still expose the preceding short title to AX.
+        let chat = CGRect(x:0,y:0,width:1387,height:858)
+        let stale = CGRect(x:248,y:8,width:120,height:28)
+        let share = CGRect(x:1279,y:8,width:28,height:28)
+        let prompt = String(repeating:"测试临时标题\n",count:16)
+        for controls in [[stale,share],[share],[]] {
+            let initial = TitlebarSpace(frame:chat,controls:controls,title:prompt,rightPanelOpen:false)
+            if let bar = initial.place(width:325,offset:0) {
+                precondition(bar.minX >= 1060, "long temporary title overlaps the bar")
+            }
+        }
+        let clipped = CGRect(x:248,y:8,width:802,height:28)
+        let visible = TitlebarSpace(frame:chat,controls:[clipped,share],title:prompt,rightPanelOpen:false)
+        precondition(visible.left == 1060 && visible.place(width:325,offset:0) == nil)
+        precondition(visible.place(width:180,offset:0)!.minX >= 1060)
+        let named = TitlebarSpace(frame:chat,controls:[stale,share],title:"短标题",rightPanelOpen:false)
+        precondition(named.place(width:370,offset:0)?.maxX == 1273)
         // 1290 pt window restoring a 320 pt spreadsheet pane. The native
         // share button starts at 900, even if AX still reports a closed pane.
         let restored = CGRect(x:222,y:50,width:1290,height:858)

@@ -61,6 +61,19 @@ func active(_ title:String) -> String? {
 }
 check(active("ChatGPT") == a, "generic title follows signed-in route")
 check(router.read()?.rightPanelOpen == false, "no saved tabs on new thread")
+var threadsDB: OpaquePointer?
+precondition(sqlite3_open(root.appendingPathComponent("state_5.sqlite").path,&threadsDB) == SQLITE_OK)
+func threadSQL(_ statement:String) {
+    precondition(sqlite3_exec(threadsDB,statement,nil,nil,nil) == SQLITE_OK)
+}
+threadSQL("CREATE TABLE threads(id TEXT PRIMARY KEY,name TEXT,title TEXT)")
+check(router.read()?.headerTitle == nil, "wait for the active thread title")
+let prompt = String(repeating:"新对话",count:140)
+threadSQL("INSERT INTO threads VALUES ('\(a)','','\(prompt)')")
+check(router.read()?.headerTitle == String(prompt.prefix(256)), "bounded prompt title before first token sample")
+threadSQL("UPDATE threads SET name='Short title'")
+check(router.read()?.headerTitle == "Short title", "immediate generated title without a catalog refresh")
+sqlite3_close(threadsDB)
 sql(#"INSERT INTO settings VALUES ('atom','thread-tab-routes-v1:\#(a)','{"topology":{"tabsHidden":false,"right":{"open":true}}}')"#)
 check(router.read()?.rightPanelOpen == true, "right panel open")
 check(router.read()?.panelFraction == 0 && router.read()?.sidebarWidth == 240, "default panel dimensions")
@@ -72,6 +85,7 @@ check(router.read()?.rightPanelOpen == false, "same thread, right panel closed")
 sql(#"UPDATE settings SET value='{"topology":{"tabsHidden":false,"right":{"open":true}}}' WHERE scope='atom'"#)
 sql(#"UPDATE settings SET value='"/local/\#(b)"' WHERE scope='electron-owner-atoms:test'"#)
 check(active("") == b, "same window, other conversation")
+check(router.read()?.headerTitle == nil, "do not borrow a title on route change")
 check(router.read()?.rightPanelOpen == false, "do not carry panel state to another thread")
 sql(#"INSERT INTO settings VALUES ('atom','thread-tab-routes-v1:\#(b)','{}')"#)
 check(router.read()?.rightPanelOpen == nil, "unknown layout stays conservative")

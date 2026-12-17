@@ -38,7 +38,7 @@ namespace CodexMeter
         DesktopLayout layout = new DesktopLayout();
         PanelMotion motion = new PanelMotion();
         int generation;
-        double nextLayout, settleUntil, animationUntil, downX, downY, dividerOffset, lastPanelWidth;
+        double nextLayout, settleUntil, animationUntil, titleUntil, downX, downY, dividerOffset, lastPanelWidth;
         bool readingLayout, layoutReady, pressed, tracking, dividerDrag;
         bool? open;
         double Now => clock.Elapsed.TotalSeconds;
@@ -253,7 +253,13 @@ namespace CodexMeter
                     if (Snapshot.Normalize(host.Title) == "") pinned = null;
                     if (route != null) motion = new PanelMotion();
                 }
-                if (!layoutReady || route != result.Route || layout.Open != result.Open ||
+                bool titleChanged = route != result.Route || layout.HeaderTitle != result.HeaderTitle;
+                if (titleChanged)
+                {
+                    strip.Hide();
+                    titleUntil = Now + PanelMotion.Animation;
+                }
+                if (!layoutReady || titleChanged || layout.Open != result.Open ||
                     layout.Fraction != result.Fraction || layout.Sidebar != result.Sidebar)
                 {
                     InvalidateHeader();
@@ -339,6 +345,9 @@ namespace CodexMeter
             if (!readingLayout && Now >= nextLayout) ReadLayout();
             if (!measuring && !motion.Animating(Now) && DateTime.UtcNow >= measureAt) Measure(next);
             Refresh();
+            // Wait for a fresh title measurement when the name changes
+            // before expanding into space previously occupied by a prompt.
+            if (Now < titleUntil && measured == null) { strip.Hide(); return; }
             if (!dirty) return;
             Theme();
             ShowStrip();
@@ -475,9 +484,10 @@ namespace CodexMeter
 
         void ShowStrip()
         {
-            var title = Snapshot.Normalize(host.Title);
-            if (title == "") title = data.Threads.Find(t => t.Id == route)?.Title ?? "";
-            if (!recovery.Ready || !layoutReady || (title == "" && !ready && (measured == null || measured.Controls.Count == 0)))
+            var title = layout.VisibleTitle(host.Title);
+            bool pendingTitle = title == "" && (route != null || Snapshot.Normalize(host.Title) != "") &&
+                !(measured?.Controls.Any(c => c.Left < host.Width/2 && c.Right > 245 && c.Right-c.Left >= 60) ?? false);
+            if (!recovery.Ready || !layoutReady || pendingTitle)
             {
                 strip.Hide();
                 return;
