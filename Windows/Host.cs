@@ -34,6 +34,7 @@ namespace CodexMeter
             return ok;
         }
 
+        public int ProcessId;
         public IntPtr Handle;
         public string Title, Path;
         public MatchKind Kind;
@@ -54,7 +55,7 @@ namespace CodexMeter
                     GetWindowText(hwnd, buffer, buffer.Capacity);
                     var name = buffer.ToString();
                     if (string.IsNullOrWhiteSpace(name)) return null;
-                    return new Host { Handle = hwnd, Title = name, Path = path, Kind = kind, Scale = scale, X = r.Left/scale,
+                    return new Host { ProcessId = pid, Handle = hwnd, Title = name, Path = path, Kind = kind, Scale = scale, X = r.Left/scale,
                         Width = (r.Right-r.Left)/scale, Height = (r.Bottom-r.Top)/scale, Y = r.Top/scale + (IsZoomed(hwnd) ? 8 : 0) };
                 }
             }

@@ -111,7 +111,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         if m.measured != layout.measured { m.measured = layout.measured }
         return layout
     }
-    var hostID: Int?
+    private var recovery = LayoutRecovery()
     var routeReadAt = Date.distantPast
     let router = DesktopRoute()
     var lastData = Date.distantPast
@@ -271,6 +271,9 @@ final class Controller: NSObject, NSApplicationDelegate {
             if bar.isVisible { bar.orderOut(nil) }
             routeReadAt = .distantPast
             if lastHost != nil {
+                layoutGeneration += 1
+                cachedControls = nil
+                measuredAt = .distantPast
                 panelRevision += 1
                 panelSwitch = PanelSwitch()
                 panelSizing = PanelSizing()
@@ -281,19 +284,21 @@ final class Controller: NSObject, NSApplicationDelegate {
         }
         let f = host.frame
         let moved = lastHost != f
-        let changed = hostID != host.id
+        let changed = recovery.attach(pid:host.pid, window:host.id)
         if moved && !changed && lastHost != nil && NSEvent.pressedMouseButtons & 1 != 0 {
             dragGesture(frameChanged:true)
             return
         }
         let resized = lastHost?.size != f.size
         if moved { lastHost = f; hide() }
-        hostID = host.id
         let previousPanel = rightPanelOpen
+        let previousWidth = panelWidth(f)
+        var routeChanged = false
         if changed || host.title != m.windowTitle || Date().timeIntervalSince(routeReadAt) > 0.28 {
             routeReadAt = Date()
             let route = router.read()
-            if changed || (route != nil && route?.id != m.routeID) {
+            routeChanged = route?.id != m.routeID
+            if changed || (route != nil && routeChanged) {
                 panelRevision += 1
                 panelSwitch = PanelSwitch()
                 panelSizing = PanelSizing()
@@ -303,15 +308,17 @@ final class Controller: NSObject, NSApplicationDelegate {
             if let route {
                 panelSizing.update(fraction:route.panelFraction, sidebarWidth:route.sidebarWidth)
             }
+            recovery.observe(route:route?.id, open:savedPanelOpen, width:panelWidth(f), now:ProcessInfo.processInfo.systemUptime)
         }
         rightPanelOpen = panelSwitch.resolve(saved:savedPanelOpen, now:ProcessInfo.processInfo.systemUptime)
         if !m.pinned.isEmpty && m.data.loaded && m.data.samples[m.pinned] == nil { m.pinned = "" }
         if Date().timeIntervalSince(lastData) > 2 { lastData = Date(); m.refresh() }
-        let layout = toolbarSpace(host, changed:changed || resized || previousPanel != rightPanelOpen)
+        let invalidate = changed || resized || routeChanged || previousPanel != rightPanelOpen || previousWidth != panelWidth(f)
+        let layout = toolbarSpace(host, changed:invalidate)
         let appearance = m.dark ? NSAppearance(named:.darkAqua) : nil
         if bar.appearance != appearance { bar.appearance = appearance; detail.appearance = appearance }
         let pendingTitle = host.title.isEmpty && m.routeID != nil && !m.data.loaded && !layout.measured
-        guard !pendingTitle, let (view,rect) = bars.fitting(layout,offset:m.offset) else {
+        guard recovery.ready, !pendingTitle, let (view,rect) = bars.fitting(layout,offset:m.offset) else {
             if bar.isVisible { bar.orderOut(nil) }
             hide()
             return

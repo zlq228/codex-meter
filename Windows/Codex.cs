@@ -112,7 +112,7 @@ namespace CodexMeter
                     child.BeginErrorReadLine();
                     var deadline = Task.Delay(12000);
                     var input = child.StandardInput;
-                    input.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""codex_meter"",""version"":""1.4.6""}}}");
+                    input.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""codex_meter"",""version"":""1.4.7""}}}");
                     input.Flush();
                     while (!deadline.IsCompleted)
                     {
