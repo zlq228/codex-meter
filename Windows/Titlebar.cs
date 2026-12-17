@@ -7,7 +7,15 @@ namespace CodexMeter
     // The desktop stores divider travel, not the absolute width of the tab pane.
     internal sealed class DesktopLayout
     {
-        public string Route;
+        public string Route, HeaderTitle;
+
+        public string VisibleTitle(string windowTitle)
+        {
+            var text = Snapshot.Normalize(windowTitle);
+            if (text == "" || text == "New chat" || text == "新聊天" || text == "新对话")
+                text = HeaderTitle ?? "";
+            return string.Join(" ", text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+        }
         public bool? Open;
         public double Fraction, Sidebar = 240;
 
@@ -97,7 +105,8 @@ namespace CodexMeter
         public static HeaderControl Space(double window, double titleEnd, bool? open,
             double panel, IEnumerable<HeaderControl> controls)
         {
-            double left = Math.Max(250, titleEnd);
+            double left = 250;
+            bool extendedTitle = false;
             double fallback = Right(window, open, panel);
             double firstAction = window - Caption;
             if (controls != null)
@@ -109,11 +118,17 @@ namespace CodexMeter
                     bool nearPane = open != false && item.Left >= fallback - 40;
                     if (!nearPane && item.Left < window/2 &&
                         (item.Right-item.Left >= 60 || item.Left < left+72))
+                    {
                         left = Math.Max(left, item.Right + 10);
+                        if (item.Right >= window/2 && item.Right-item.Left >= 60) extendedTitle = true;
+                    }
                     else
                         firstAction = Math.Min(firstAction, item.Left);
                 }
             }
+            // Use a measured, ellipsized title when it crosses the midpoint.
+            // Short or missing measurements may still belong to the old chat.
+            if (!extendedTitle) left = Math.Max(left, titleEnd);
             // An incomplete accessibility tree may contain only a tab or caption button.
             double right = Math.Min(firstAction, fallback);
             return new HeaderControl(left, right);

@@ -39,6 +39,30 @@ internal static class LayoutTests
                 ('electron-owner-atoms:test','app-shell:right-panel-width:v3','0.3382187147688839'),
                 ('electron-owner-atoms:test','sidebar-width','240');
                 """);
+            var state = IntPtr.Zero;
+            if (sqlite3_open16(Path.Combine(root,"state_5.sqlite"),out state) != 0)
+                throw new Exception("Cannot create test thread database");
+            void ThreadSql(string sql)
+            {
+                if (sqlite3_exec(state,sql,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero) != 0)
+                    throw new Exception("Cannot create test title");
+            }
+            try
+            {
+                ThreadSql("CREATE TABLE threads(id TEXT PRIMARY KEY, name TEXT, title TEXT)");
+                var prompt = new string('长',70);
+                ThreadSql($"INSERT INTO threads VALUES ('{id}', '', '{prompt}')");
+                check(Catalog.Layout().VisibleTitle("ChatGPT Work") == prompt,
+                    "read temporary title before the first token log");
+                ThreadSql("UPDATE threads SET title='first' || char(10) || 'second'");
+                check(Catalog.Layout().VisibleTitle("New chat") == "first second", "measure a multiline prompt on one line");
+                ThreadSql("UPDATE threads SET name='Short title'");
+                check(Catalog.Layout().VisibleTitle("Codex") == "Short title", "replace prompt with generated title");
+                check(Catalog.Layout().VisibleTitle("Focused — Codex") == "Focused", "prefer focused window title");
+                ThreadSql("DELETE FROM threads");
+                check(Catalog.Layout().VisibleTitle("新聊天") == "", "missing title does not reuse previous thread");
+            }
+            finally { sqlite3_close(state); }
             var layout = Catalog.Layout();
             check(layout.Route == id && layout.Open == false && layout.Width(1324) == 470,
                 "active profile, no tabs and custom width");
@@ -85,6 +109,15 @@ internal static class LayoutTests
         check(!recovery.Ready, "ignore samples from the previous restored chat");
         recovery.Observe(true,320,3.64,"new");
         check(recovery.Ready, "two consistent samples from the restored chat");
+        var promptArea = Titlebar.Space(1387,2000,false,320,new[] {
+            new HeaderControl(248,1050), new HeaderControl(1141,1169)
+        });
+        check(promptArea.Left == 1060 && !Titlebar.Place(promptArea.Left,promptArea.Right,325,0).HasValue &&
+            Titlebar.Place(promptArea.Left,promptArea.Right,32,0) >= 1060, "clipped prompt allows compact icon only");
+        var stale = Titlebar.Space(1387,1060,false,320,new[] {new HeaderControl(248,368)});
+        check(!Titlebar.Place(stale.Left,stale.Right,325,0).HasValue, "ignore previous short title geometry");
+        var named = Titlebar.Space(1387,380,false,320,null);
+        check(Titlebar.Place(named.Left,named.Right,370,0).HasValue, "restore full strip after naming");
         var motion = new PanelMotion();
         motion.Toggle(false, 1);
         check(motion.Resolve(false,1.01) == true && motion.Resolve(false,1.45) == true,

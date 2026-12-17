@@ -59,27 +59,31 @@ struct TitlebarSpace {
     let left: CGFloat
     let right: CGFloat
     let measured: Bool
+    let hasTitle: Bool
     private var room: CGFloat { right - left }
 
     // Leave the title intact. Work in global x coordinates, including on
     // secondary displays. A title can be a button, a label or both.
-    init(frame: CGRect, controls: [CGRect]? = nil, title: String = "", rightPanelOpen: Bool? = nil, panelWidth: CGFloat = 320) {
+    init(frame: CGRect, controls: [CGRect]? = nil, title: String = "", rightPanelOpen: Bool? = nil, panelWidth: CGFloat = 320, sidebarWidth: CGFloat = 240) {
         self.frame = frame
         let inset = min(320, max(166, frame.width * 0.30))
         let rects = (controls ?? []).filter {
             $0.maxX > frame.minX && $0.minX < frame.maxX && $0.width > 0
         }.sorted { $0.minX < $1.minX }
         measured = rects.contains { $0.maxX >= frame.maxX - 72 && $0.minX > frame.midX }
-        let hasTitle = rects.contains {
+        let titleBox = rects.filter {
             $0.width >= 60 && $0.minX < frame.midX && $0.maxX > frame.minX + 245
-        }
+        }.max { $0.maxX < $1.maxX }
+        hasTitle = titleBox != nil
         var start = frame.minX + inset
-        if !hasTitle && !title.isEmpty {
-            // Without AX, estimate the title after the navigation group,
-            // including the disclosure arrow and internal padding.
+        // A stale short button must not override a new long title. When
+        // the native title extends across the midpoint, use its visible
+        // (possibly ellipsized) edge so compact metrics can still fit.
+        if !title.isEmpty && (titleBox?.maxX ?? frame.minX) < frame.midX {
+            let line = title.prefix(256).split(whereSeparator: { $0.isWhitespace }).joined(separator:" ")
             let font = NSFont.systemFont(ofSize:14, weight:.semibold)
-            let width = (String(title.prefix(256)) as NSString).size(withAttributes:[.font:font]).width
-            start = max(start, frame.minX + 248 + 36 + ceil(width) + 10)
+            let width = (line as NSString).size(withAttributes:[.font:font]).width
+            start = max(start, frame.minX + sidebarWidth + 54 + ceil(width))
         }
         // Never let a partial AX tree release a known pane reservation.
         // If SQLite is unavailable, look for the closed toolbar's Share

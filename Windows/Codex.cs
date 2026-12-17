@@ -112,7 +112,7 @@ namespace CodexMeter
                     child.BeginErrorReadLine();
                     var deadline = Task.Delay(12000);
                     var input = child.StandardInput;
-                    input.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""codex_meter"",""version"":""1.4.7""}}}");
+                    input.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""codex_meter"",""version"":""1.4.8""}}}");
                     input.Flush();
                     while (!deadline.IsCompleted)
                     {
@@ -196,6 +196,10 @@ namespace CodexMeter
                     HAVING COUNT(*)=1)", layout.ReadSetting);
             if (layout.Route != null)
             {
+                // A canonical Guid from ReadSetting identifies the new chat
+                // even before any token log or generated name exists.
+                Query("state_5.sqlite", "SELECT substr(COALESCE(NULLIF(trim(name),''),title),1,256), NULL " +
+                    "FROM threads WHERE id='" + layout.Route + "'", (title, _) => layout.HeaderTitle = title?.Trim());
                 // Route is a canonical Guid. A missing row means the default, closed pane.
                 Query(file, "SELECT (SELECT value FROM settings WHERE scope='atom' AND key='thread-tab-routes-v1:"
                     + layout.Route + "'), NULL", (value, _) => layout.ReadTabs(value));

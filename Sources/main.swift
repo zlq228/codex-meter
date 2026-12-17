@@ -33,7 +33,7 @@ struct Host {
             guard let bounds = w["kCGWindowBounds"] as? [String:Any],
                   let box = CGRect(dictionaryRepresentation:bounds as CFDictionary), box.width >= 490, box.height >= 300 else { continue }
             var title = w["kCGWindowName"] as? String ?? ""
-            if ["","ChatGPT","Codex"].contains(title) && AXIsProcessTrusted() {
+            if ["","ChatGPT","ChatGPT Work","Codex"].contains(title) && AXIsProcessTrusted() {
                 let element = AXUIElementCreateApplication(app.processIdentifier)
                 AXUIElementSetMessagingTimeout(element,0.1)
                 var window:CFTypeRef?, value:CFTypeRef?
@@ -43,7 +43,7 @@ struct Host {
                     title = value as? String ?? ""
                 }
             }
-            if ["ChatGPT","Codex"].contains(title) { title = "" }
+            if ["ChatGPT","ChatGPT Work","Codex"].contains(title) { title = "" }
             return Host(id:w["kCGWindowNumber"] as? Int ?? 0,pid:app.processIdentifier,screenBox:box,frame:NSRect(x:box.minX,y:top-box.maxY,width:box.width,height:box.height),title:title)
         }
         return nil
@@ -73,16 +73,18 @@ final class Controller: NSObject, NSApplicationDelegate {
     private var dragTimer: Timer?
     private var settleUntil: TimeInterval = 0
     private var lastTitle = ""
+    private var routeTitle: String?
+    private var titleChangedAt = Date.distantPast
     private let menuDetails = NSPopover()
     private var measuring = false
     private var measuredAt = Date.distantPast
     private var layoutGeneration = 0
 
     private func toolbarSpace(_ host: Host, changed: Bool) -> TitlebarSpace {
-        let title = host.title.isEmpty
-            ? m.data.threads.first(where:{ $0.id == m.routeID })?.title ?? ""
-            : host.title
+        let generic = ["", "New chat", "新聊天", "新对话"].contains(host.title)
+        let title = generic ? routeTitle ?? "" : host.title
         if changed || title != lastTitle {
+            if title != lastTitle { titleChangedAt = Date() }
             lastTitle = title
             layoutGeneration += 1
             cachedControls = nil
@@ -107,7 +109,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             }
         }
         let controls = cachedControls?.map { $0.offsetBy(dx:host.frame.minX,dy:0) }
-        let layout = TitlebarSpace(frame:host.frame, controls:controls, title:title, rightPanelOpen:rightPanelOpen, panelWidth:panelWidth(host.frame))
+        let layout = TitlebarSpace(frame:host.frame, controls:controls, title:title, rightPanelOpen:rightPanelOpen, panelWidth:panelWidth(host.frame), sidebarWidth:panelSizing.sidebarWidth)
         if m.measured != layout.measured { m.measured = layout.measured }
         return layout
     }
@@ -304,6 +306,7 @@ final class Controller: NSObject, NSApplicationDelegate {
                 panelSizing = PanelSizing()
             }
             m.navigate(title:host.title,route:route?.id,windowChanged:changed)
+            routeTitle = route?.headerTitle
             savedPanelOpen = route?.rightPanelOpen
             if let route {
                 panelSizing.update(fraction:route.panelFraction, sidebarWidth:route.sidebarWidth)
@@ -317,8 +320,11 @@ final class Controller: NSObject, NSApplicationDelegate {
         let layout = toolbarSpace(host, changed:invalidate)
         let appearance = m.dark ? NSAppearance(named:.darkAqua) : nil
         if bar.appearance != appearance { bar.appearance = appearance; detail.appearance = appearance }
-        let pendingTitle = host.title.isEmpty && m.routeID != nil && !m.data.loaded && !layout.measured
-        guard recovery.ready, !pendingTitle, let (view,rect) = bars.fitting(layout,offset:m.offset) else {
+        // The generated name can reach SQLite before the prompt leaves
+        // the screen. Allow a fresh measurement before expanding the bar.
+        let pendingTitle = (m.routeID != nil || !host.title.isEmpty) && lastTitle.isEmpty && !layout.hasTitle
+        let updatingTitle = !layout.hasTitle && Date().timeIntervalSince(titleChangedAt) < PanelSwitch.animation
+        guard recovery.ready, !pendingTitle, !updatingTitle, let (view,rect) = bars.fitting(layout,offset:m.offset) else {
             if bar.isVisible { bar.orderOut(nil) }
             hide()
             return
