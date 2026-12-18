@@ -41,6 +41,7 @@ namespace CodexMeter
         public bool AllowBundle => Kind == MatchKind.Package || Kind == MatchKind.Classic;
         public double X, Y, Width, Height, Scale;
         public readonly List<HeaderControl> Controls = new List<HeaderControl>();
+        public HeaderPanel Panel;
         public static Host Read(IntPtr hwnd, double scale, string selected)
         {
             if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r) || r.Bottom-r.Top < 300*scale) return null;
@@ -68,6 +69,8 @@ namespace CodexMeter
         public void Measure()
         {
             var elapsed = Stopwatch.StartNew();
+            double? toolbarEnd = null, tabStart = null, firstTab = null;
+            bool? expanded = null;
             try
             {
                 var queue = new Queue<AutomationElement>();
@@ -84,20 +87,48 @@ namespace CodexMeter
                         var kind = item.Current.ControlType;
                         if (kind == ControlType.Edit || pos.IsEmpty || pos.Width <= 0) continue;
                         var top = pos.Top / Scale - Y;
-                        if (top > 40 || pos.Bottom / Scale <= Y) continue;
+                        if (top > 74 || pos.Bottom / Scale <= Y) continue;
+                        var x = pos.Left / Scale - X;
+                        var end = pos.Right / Scale - X;
+                        var height = pos.Height / Scale;
+                        if (top >= -4 && height <= 56)
+                        {
+                            if (kind == ControlType.ToolBar && x < Width/2 && end-x >= 200 && end <= Width &&
+                                (!toolbarEnd.HasValue || end < toolbarEnd.Value))
+                                toolbarEnd = end;
+                            else if (kind == ControlType.Tab && x > 245 && x < Width)
+                                tabStart = x;
+                            else if (kind == ControlType.TabItem && x > 245 && x < Width)
+                                firstTab = Math.Min(firstTab ?? x, x);
+                            else if ((kind == ControlType.CheckBox || kind == ControlType.Button) &&
+                                end-x <= 40 && Titlebar.ToggleHit((x+end)/2,top+height/2,Width))
+                            {
+                                var state = item.GetCurrentPropertyValue(TogglePattern.ToggleStateProperty, true);
+                                if (state is ToggleState toggle && toggle != ToggleState.Indeterminate)
+                                    expanded = toggle == ToggleState.On;
+                            }
+                        }
+                        // A second row may contain the pane toggle, but it
+                        // does not occupy horizontal space on the strip's row.
+                        if (top > 40)
+                        {
+                            if (kind == ControlType.Group || kind == ControlType.ToolBar || kind == ControlType.Pane)
+                                queue.Enqueue(item);
+                            continue;
+                        }
                         if (pos.Height / Scale <= 50 && top >= -4 &&
                             (kind == ControlType.Button || kind == ControlType.Text ||
                              kind == ControlType.CheckBox || kind == ControlType.TabItem ||
                              kind == ControlType.MenuItem || kind == ControlType.SplitButton))
                         {
-                            var x = pos.Left / Scale - X;
-                            var end = pos.Right / Scale - X;
                             if (end > 0 && x < Width && end-x >= 10 && end-x < Width)
                                 Controls.Add(new HeaderControl(x, end));
                         }
                         else if (kind != ControlType.Button && kind != ControlType.Text) queue.Enqueue(item);
                     }
                 }
+                Panel = HeaderPanel.Read(Width,toolbarEnd,tabStart,expanded,firstTab);
+                if (!Panel.Open.HasValue && Titlebar.HasClosedShare(Width,Controls)) Panel.Open = false;
             }
             catch (Exception) { Controls.Clear(); } // The foreground window may have closed.
         }

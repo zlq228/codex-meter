@@ -57,8 +57,8 @@ final class Controller: NSObject, NSApplicationDelegate {
     lazy var detail = MeterPanel(detailView,name:"Codex Meter 详情")
     var timer: Timer?
     var lastHost: NSRect?
-    // Store x positions relative to the window so moving it preserves the
-    // measured button gap, even if a measurement finishes during the drag.
+    // Relative coordinates. nil uses the saved layout without Accessibility,
+    // [] means we're waiting for usable controls from this window.
     private var cachedControls: [CGRect]?
     private var rightPanelOpen: Bool?
     private var savedPanelOpen: Bool?
@@ -87,7 +87,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             if title != lastTitle { titleChangedAt = Date() }
             lastTitle = title
             layoutGeneration += 1
-            cachedControls = nil
+            cachedControls = AXIsProcessTrusted() ? [] : nil
             measuredAt = .distantPast
         }
         if !measuring && !panelSwitch.animating(at:ProcessInfo.processInfo.systemUptime)
@@ -97,19 +97,24 @@ final class Controller: NSObject, NSApplicationDelegate {
                 measuring = true
                 let generation = layoutGeneration
                 DispatchQueue.global(qos:.utility).async {
-                    let buttons = ToolbarGeometry.controls(pid:host.pid, window:host.screenBox)
+                    let geometry = ToolbarGeometry.read(pid:host.pid, window:host.screenBox)
                     DispatchQueue.main.async {
                         self.measuring = false
                         guard generation == self.layoutGeneration else { return }
-                        self.cachedControls = buttons?.map { $0.offsetBy(dx:-host.frame.minX,dy:0) }
+                        self.panelSizing.observe(geometry?.panel)
+                        self.cachedControls = (geometry?.controls ?? []).map { $0.offsetBy(dx:-host.frame.minX,dy:0) }
+                        self.tick()
                     }
                 }
             } else {
+                panelSizing.header = nil
                 cachedControls = nil
             }
         }
         let controls = cachedControls?.map { $0.offsetBy(dx:host.frame.minX,dy:0) }
-        let layout = TitlebarSpace(frame:host.frame, controls:controls, title:title, rightPanelOpen:rightPanelOpen, panelWidth:panelWidth(host.frame), sidebarWidth:panelSizing.sidebarWidth)
+        let layout = TitlebarSpace(frame:host.frame, controls:controls, title:title, rightPanelOpen:rightPanelOpen,
+                                   panelWidth:panelWidth(host.frame), sidebarWidth:panelSizing.sidebarWidth,
+                                   confirmedClosed:panelSizing.header == .closed)
         if m.measured != layout.measured { m.measured = layout.measured }
         return layout
     }
@@ -154,6 +159,7 @@ final class Controller: NSObject, NSApplicationDelegate {
                 if self.drag.tracking && !self.drag.moving { self.dragGesture() }
             case .leftMouseUp:
                 if self.drag.tracking { self.endGesture() }
+                else { self.checkReplyClick(at:NSEvent.mouseLocation) }
             default: self.hide()
             }
         }
@@ -249,15 +255,26 @@ final class Controller: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.065) { [weak self] in self?.tick() }
     }
 
-    private func refreshPanel() {
+    // File links in answers bypass the title bar toggle. Schedule a fresh
+    // read on release, without hiding the bar on ordinary text selections.
+    private func checkReplyClick(at point: CGPoint) {
+        guard let frame = lastHost, frame.contains(point),
+              point.x >= frame.minX + panelSizing.sidebarWidth,
+              point.y < frame.maxY - 48 else { return }
+        refreshPanel(keepControls:true)
+        routeReadAt = .distantPast
+        tick()
+    }
+
+    private func refreshPanel(keepControls: Bool = false) {
         // Discard any AX result that was captured before this click.
         panelRevision += 1
         layoutGeneration += 1
-        cachedControls = nil
+        if !keepControls { cachedControls = AXIsProcessTrusted() ? [] : nil }
         measuredAt = .distantPast
         let revision = panelRevision
         // Recheck after the animation, the normal save, and a missed click.
-        for delay in [PanelSwitch.animation, 0.54, 0.91] {
+        for delay in [0.06, PanelSwitch.animation, 0.54, 0.91] {
             DispatchQueue.main.asyncAfter(deadline:.now()+delay) { [weak self] in
                 guard let self, revision == self.panelRevision else { return }
                 self.routeReadAt = .distantPast
@@ -292,7 +309,12 @@ final class Controller: NSObject, NSApplicationDelegate {
             return
         }
         let resized = lastHost?.size != f.size
-        if moved { lastHost = f; hide() }
+        if resized { panelSizing.resized() }
+        if moved {
+            routeReadAt = .distantPast
+            lastHost = f
+            hide()
+        }
         let previousPanel = rightPanelOpen
         let previousWidth = panelWidth(f)
         var routeChanged = false
@@ -313,10 +335,11 @@ final class Controller: NSObject, NSApplicationDelegate {
             }
             recovery.observe(route:route?.id, open:savedPanelOpen, width:panelWidth(f), now:ProcessInfo.processInfo.systemUptime)
         }
-        rightPanelOpen = panelSwitch.resolve(saved:savedPanelOpen, now:ProcessInfo.processInfo.systemUptime)
+        let resolved = panelSwitch.resolve(saved:savedPanelOpen, now:ProcessInfo.processInfo.systemUptime)
+        rightPanelOpen = panelSizing.isOpen(saved:resolved)
         if !m.pinned.isEmpty && m.data.loaded && m.data.samples[m.pinned] == nil { m.pinned = "" }
         if Date().timeIntervalSince(lastData) > 2 { lastData = Date(); m.refresh() }
-        let invalidate = changed || resized || routeChanged || previousPanel != rightPanelOpen || previousWidth != panelWidth(f)
+        let invalidate = changed || moved || routeChanged || previousPanel != rightPanelOpen || previousWidth != panelWidth(f)
         let layout = toolbarSpace(host, changed:invalidate)
         let appearance = m.dark ? NSAppearance(named:.darkAqua) : nil
         if bar.appearance != appearance { bar.appearance = appearance; detail.appearance = appearance }

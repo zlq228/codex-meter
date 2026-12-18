@@ -34,6 +34,35 @@ import Cocoa
         precondition(wider.right == restored.minX+680)
         let partial = TitlebarSpace(frame:restored,controls:[control(1148),control(1218),control(1252)])
         precondition(partial.right == restored.minX+900)
+        // Opening a file in an answer can leave the saved layout at "closed".
+        // The native toolbar ends 6 pt before the 464 pt PDF preview.
+        for buttons in [[control(1218),control(1252)], [control(1252)], []] {
+            let pdf = TitlebarSpace(frame:restored,controls:buttons,rightPanelOpen:false,panelWidth:464)
+            precondition(pdf.place(width:364,offset:0)?.maxX == restored.minX+750,
+                         "Reply preview must not overlap the file tab or Share")
+            precondition(pdf.place(width:158,offset:0)?.maxX == restored.minX+750)
+        }
+        var preview = PanelSizing()
+        for observation in [
+            HeaderPanel.read(frame:restored,toolbarEnd:restored.minX+820,tabStart:nil,expanded:nil),
+            HeaderPanel.read(frame:restored,toolbarEnd:nil,tabStart:restored.minX+833,expanded:nil)
+        ] {
+            precondition(observation == .open(width:464))
+            preview.observe(observation)
+            preview.observe(nil)
+            for x: CGFloat in [0,222,-1440] {
+                let moved = CGRect(x:x,y:72,width:1290,height:858)
+                let layout = TitlebarSpace(frame:moved,rightPanelOpen:preview.isOpen(saved:false),
+                                           panelWidth:preview.width(in:moved,now:1))
+                precondition(layout.right == x+756)
+            }
+            preview.observe(HeaderPanel.read(frame:restored,toolbarEnd:restored.maxX-44,tabStart:nil,expanded:false))
+            precondition(preview.isOpen(saved:false) == false && preview.isOpen(saved:true) == true)
+        }
+        preview.observe(HeaderPanel.read(frame:restored,toolbarEnd:nil,tabStart:nil,expanded:true))
+        precondition(preview.isOpen(saved:false) == true)
+        precondition(preview.width(in:restored,now:2) == 320)
+        print("Reply PDF, delayed closed state, missing controls, move and close passed")
         var recovery = LayoutRecovery()
         precondition(recovery.attach(pid:12,window:7))
         recovery.observe(open:false,width:320,now:0)

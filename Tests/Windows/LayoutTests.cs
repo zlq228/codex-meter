@@ -88,6 +88,61 @@ internal static class LayoutTests
             check(restored.Right == end && Titlebar.Place(restored.Left,restored.Right,180,0) == end-186,
                 "restored spreadsheet protects the earlier of Share and panel boundary at " + x);
         }
+        // Opening a file from a reply bypasses the toggle. SQLite still says
+        // closed, and UI Automation may initially expose only caption controls.
+        foreach (var buttons in new[] {
+            new[] { new HeaderControl(303,532), new HeaderControl(1080,1108), new HeaderControl(1114,1142) },
+            new[] { new HeaderControl(1152,1198) }, Array.Empty<HeaderControl>()
+        })
+        {
+            var pdf = Titlebar.Space(1290,542,false,464,buttons);
+            check(pdf.Right == 756 && Titlebar.Place(pdf.Left,pdf.Right,159,0) == 591 &&
+                  !Titlebar.Place(pdf.Left,pdf.Right,364,0).HasValue,
+                "reply PDF avoids Share and keeps the compact strip, control count " + buttons.Length);
+        }
+        check(Titlebar.ReplyClick(610,305,611,305,295,1290,858) &&
+            !Titlebar.ReplyClick(610,305,660,310,295,1290,858) &&
+            !Titlebar.ReplyClick(180,530,180,530,295,1290,858), "reply click excludes selection and sidebar");
+        var preview = new PanelMotion();
+        preview.ReplyClicked(1);
+        check(!preview.RecheckDue(1.02) && preview.RecheckDue(1.07) && !preview.RecheckDue(1.08),
+            "early reply measurement runs once");
+        preview.ReplyClicked(1.2);
+        check(!preview.RecheckDue(1.23) && preview.RecheckDue(1.30) && preview.RecheckDue(1.45) &&
+            preview.RecheckDue(1.8) && preview.RecheckDue(2.2) && !preview.RecheckDue(3),
+            "rapid clicks replace earlier checks, stop after the save interval");
+        foreach (var sample in new[] {
+            HeaderPanel.Read(1290,820,null,null), HeaderPanel.Read(1290,null,833,null),
+            HeaderPanel.Read(1290,820,833,false), HeaderPanel.Read(1290,null,null,null,834)
+        })
+        {
+            preview.Observe(sample);
+            check(preview.Resolve(false,4) == true && preview.Width(320,4) == 464,
+                "live toolbar or file tab overrides stale closed state");
+            preview.Observe(default);
+            preview.Observe(HeaderPanel.Read(1290,null,null,true));
+            preview.Observe(HeaderPanel.Read(1290,null,null,null,1026));
+            check(preview.Resolve(false,5) == true && preview.Width(320,5) == 464,
+                "preview survives move, missing controls and an isolated later tab");
+            preview.Observe(HeaderPanel.Read(1290,1108,null,false));
+            var afterClose = Titlebar.Space(1290,542,preview.Resolve(false,6),preview.Width(320,6),
+                Array.Empty<HeaderControl>(),preview.ConfirmedClosed);
+            check(afterClose.Right == 1044 && Titlebar.Place(542,1044,364,0) == 674 &&
+                preview.Resolve(true,6) == true, "closed preview restores full strip without overriding saved open pane");
+        }
+        preview.Observe(HeaderPanel.Read(1290,null,null,null,1026));
+        check(preview.Width(464,6.5) == 464, "isolated later tab cannot shrink the stored pane");
+        preview.Resized();
+        preview.Observe(HeaderPanel.Read(1290,null,null,true));
+        check(preview.Resolve(false,7) == true && preview.Width(464,7) == 464, "toggle alone uses stored divider");
+        preview.Observe(HeaderPanel.Read(1290,820,null,true));
+        preview.Resized();
+        check(preview.Resolve(false,8) == true && preview.Width(380,8) == 380, "resize forgets old pixels, not the open pane");
+        preview.Drop(525,9);
+        preview.Observe(HeaderPanel.Read(1290,730,null,true));
+        check(preview.Width(320,9.1) == 554 && preview.Width(320,10) == 554, "wider file pane wins during divider save");
+        var shareOnly = Titlebar.Space(1290,542,false,464,new[] { new HeaderControl(1044,1072) });
+        check(shareOnly.Right == 1044, "right-side Share confirms a closed pane");
         var recovery = new LayoutRecovery();
         var handle = new IntPtr(7);
         recovery.Attach(12,handle);

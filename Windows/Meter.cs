@@ -39,7 +39,7 @@ namespace CodexMeter
         PanelMotion motion = new PanelMotion();
         int generation;
         double nextLayout, settleUntil, animationUntil, titleUntil, downX, downY, dividerOffset, lastPanelWidth;
-        bool readingLayout, layoutReady, pressed, tracking, dividerDrag;
+        bool readingLayout, layoutReady, pressed, tracking, dividerDrag, contentPress;
         bool? open;
         double Now => clock.Elapsed.TotalSeconds;
         double PanelWidth => motion.Width(layout.Width(host.Width), Now);
@@ -179,10 +179,14 @@ namespace CodexMeter
         bool Own(IntPtr h) => h != IntPtr.Zero &&
             (new WindowInteropHelper(strip).Handle == h || new WindowInteropHelper(panel).Handle == h);
 
-        void InvalidateHeader()
+        void InvalidateHeader(bool keepControls = false)
         {
             generation++;
-            measured = null;
+            if (!keepControls)
+            {
+                measured = null;
+                motion.Observe(default);
+            }
             measureAt = DateTime.MinValue;
             nextLayout = 0;
             dirty = true;
@@ -193,6 +197,13 @@ namespace CodexMeter
         void PointerChanged()
         {
             if (host == null || manual) return;
+            if (!tracking && motion.RecheckDue(Now))
+            {
+                nextLayout = 0;
+                measureAt = DateTime.MinValue;
+                Tick();
+                if (host == null) return;
+            }
             if (settleUntil > 0 && Now >= settleUntil)
             {
                 settleUntil = 0;
@@ -210,10 +221,15 @@ namespace CodexMeter
             pressed = down;
             if (down)
             {
+                contentPress = false;
                 if (Host.GetForegroundWindow() != host.Handle || strip.IsMouseOver || panel.IsMouseOver ||
                     !host.Pointer(out downX, out downY)) return;
                 double? divider = open == true ? host.Width - PanelWidth : (double?)null;
-                if (!Titlebar.DragHandle(downX, downY, host.Width, host.Height, divider)) return;
+                if (!Titlebar.DragHandle(downX, downY, host.Width, host.Height, divider))
+                {
+                    contentPress = true;
+                    return;
+                }
                 dividerOffset = downX - divider.GetValueOrDefault();
                 dividerDrag = divider.HasValue && Math.Abs(dividerOffset) <= 9;
                 tracking = true;
@@ -222,7 +238,19 @@ namespace CodexMeter
                 ClosePanel();
                 return;
             }
-            if (!tracking) return;
+            if (!tracking)
+            {
+                if (contentPress && Host.GetForegroundWindow() == host.Handle &&
+                    host.Pointer(out double upX, out double upY) &&
+                    Titlebar.ReplyClick(downX,downY,upX,upY,layout.Sidebar,host.Width,host.Height))
+                {
+                    motion.ReplyClicked(Now);
+                    InvalidateHeader(keepControls:true);
+                    Tick();
+                }
+                contentPress = false;
+                return;
+            }
             tracking = false;
             double now = Now;
             if (host.Pointer(out double x, out double y))
@@ -262,6 +290,7 @@ namespace CodexMeter
                 if (!layoutReady || titleChanged || layout.Open != result.Open ||
                     layout.Fraction != result.Fraction || layout.Sidebar != result.Sidebar)
                 {
+                    if (layout.Fraction != result.Fraction || layout.Sidebar != result.Sidebar) motion.Resized();
                     InvalidateHeader();
                 }
                 if (!recovery.Ready)
@@ -296,13 +325,14 @@ namespace CodexMeter
                 if (host != null) InvalidateHeader();
                 host = null;
                 pointer.Stop();
-                tracking = pressed = false;
+                tracking = pressed = contentPress = false;
                 return;
             }
             bool attached = recovery.Attach(next.ProcessId, next.Handle);
             bool changed = attached || host == null || next.Title != host.Title;
             if (changed || next.Width != host.Width || next.Height != host.Height || next.X != host.X || next.Y != host.Y)
             {
+                if (!changed && next.Width != host.Width) motion.Resized();
                 if (next.Path != null && next.Path != lastDesktop && quota == null) quotaAt = DateTime.MinValue;
                 if (changed)
                 {
@@ -314,7 +344,7 @@ namespace CodexMeter
                     layout = new DesktopLayout();
                     motion = new PanelMotion();
                     open = null;
-                    tracking = pressed = false;
+                    tracking = pressed = contentPress = false;
                 }
                 else if (!tracking && Host.LeftDown)
                 {
@@ -366,8 +396,12 @@ namespace CodexMeter
                     h.Title == host.Title && h.X == host.X && h.Y == host.Y)
                 {
                     measured = h;
+                    motion.Observe(h.Panel);
+                    open = motion.Resolve(layout.Open, Now);
+                    lastPanelWidth = PanelWidth;
                     dirty = true;
                     measureAt = DateTime.UtcNow.AddSeconds(0.65);
+                    Tick();
                 }
             }
             finally { measuring = false; }
@@ -496,7 +530,7 @@ namespace CodexMeter
             label.FontWeight = FontWeights.SemiBold;
             label.Measure(new Size(double.PositiveInfinity, 32));
             var area = Titlebar.Space(host.Width, layout.Sidebar + 54 + label.DesiredSize.Width,
-                open, PanelWidth, measured?.Controls);
+                open, PanelWidth, measured?.Controls ?? Enumerable.Empty<HeaderControl>(), motion.ConfirmedClosed);
             foreach (BarMode mode in Enum.GetValues(typeof(BarMode)))
             {
                 var content = Bar(mode);

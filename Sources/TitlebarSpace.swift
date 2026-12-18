@@ -1,25 +1,70 @@
 import Cocoa
 
+// A file opened from an answer can be visible before its tab is persisted.
+// Use header coordinates relative to the host, never the document's contents.
+enum HeaderPanel: Equatable {
+    case closed
+    case open(width: CGFloat?)
+
+    static func read(frame: CGRect, toolbarEnd: CGFloat?, tabStart: CGFloat?, expanded: Bool?) -> HeaderPanel? {
+        // The conversation toolbar stops 6 pt before the split. Its trailing
+        // margin is only 44 pt when there is no split.
+        if let toolbarEnd, frame.maxX - toolbarEnd >= 256 {
+            return .open(width: frame.maxX - toolbarEnd - 6)
+        }
+        if let tabStart, frame.maxX - tabStart >= 240 {
+            return .open(width: frame.maxX - tabStart + 7)
+        }
+        if expanded == true { return .open(width:nil) }
+        if expanded == false || toolbarEnd.map({ frame.maxX - $0 <= 72 }) == true { return .closed }
+        return nil
+    }
+}
+
 // The desktop stores the divider as a fraction of the available travel,
 // with a 320 pt minimum on each side and a half-point divider on Retina.
 struct PanelSizing {
     var fraction: CGFloat = 0
     var sidebarWidth: CGFloat = 240
     private var pending: (width: CGFloat, until: TimeInterval)?
+    var header: HeaderPanel?
+
+    mutating func observe(_ panel: HeaderPanel?) {
+        // Do not discard a measured split on an incomplete read. A previous
+        // close, on the other hand, cannot rule out a newly opened preview.
+        if case .open = header, panel == nil || panel == .open(width:nil) { return }
+        header = panel
+    }
+
+    mutating func resized() {
+        if case .open = header { header = .open(width:nil) }
+        else { header = nil }
+    }
+
+    func isOpen(saved: Bool?) -> Bool? {
+        if case .open = header { return true }
+        return saved
+    }
 
     func width(in frame: CGRect, now: TimeInterval) -> CGFloat {
-        if let pending, now < pending.until { return pending.width }
+        if let pending, now < pending.until {
+            if case .open(let width?) = header { return max(pending.width, width) }
+            return pending.width
+        }
+        if case .open(let width?) = header { return width }
         let travel = max(0, frame.width - sidebarWidth - 640.5)
         return (320 + travel * fraction).rounded()
     }
 
     mutating func dropped(at width: CGFloat, now: TimeInterval) {
+        resized()
         // Ignore the old saved value until the desktop has persisted this drag.
         pending = (max(320, width.rounded()), now + 0.9)
     }
 
     mutating func update(fraction: CGFloat, sidebarWidth: CGFloat) {
         if self.fraction != fraction { pending = nil }
+        if self.fraction != fraction || self.sidebarWidth != sidebarWidth { resized() }
         self.fraction = fraction
         self.sidebarWidth = sidebarWidth
     }
@@ -64,7 +109,7 @@ struct TitlebarSpace {
 
     // Leave the title intact. Work in global x coordinates, including on
     // secondary displays. A title can be a button, a label or both.
-    init(frame: CGRect, controls: [CGRect]? = nil, title: String = "", rightPanelOpen: Bool? = nil, panelWidth: CGFloat = 320, sidebarWidth: CGFloat = 240) {
+    init(frame: CGRect, controls: [CGRect]? = nil, title: String = "", rightPanelOpen: Bool? = nil, panelWidth: CGFloat = 320, sidebarWidth: CGFloat = 240, confirmedClosed: Bool = false) {
         self.frame = frame
         let inset = min(320, max(166, frame.width * 0.30))
         let rects = (controls ?? []).filter {
@@ -85,13 +130,13 @@ struct TitlebarSpace {
             let width = (line as NSString).size(withAttributes:[.font:font]).width
             start = max(start, frame.minX + sidebarWidth + 54 + ceil(width))
         }
-        // Never let a partial AX tree release a known pane reservation.
-        // If SQLite is unavailable, look for the closed toolbar's Share
-        // control (108 pt from the edge, 28 pt wide), not just the toggle.
-        let hasShare = measured && rects.contains {
-            $0.minX <= frame.maxX - 100 && $0.maxX >= frame.maxX - 90
+        // A missing or partial AX sample after clicking a reply does not
+        // confirm a closed pane. Require Share on the right before expanding.
+        // nil means AX is disabled, so only the saved layout is available.
+        let hasShare = rects.contains {
+            $0.width <= 100 && $0.minX <= frame.maxX - 100 && $0.maxX >= frame.maxX - 90
         }
-        let closed = rightPanelOpen == false || (rightPanelOpen == nil && hasShare)
+        let closed = rightPanelOpen != true && (confirmedClosed || hasShare || (controls == nil && rightPanelOpen == false))
         let reserved: CGFloat = closed ? 108 : panelWidth + 70
         let limit = frame.maxX - reserved
         // Keep only the space between the leading group and the first

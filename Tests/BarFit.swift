@@ -30,6 +30,23 @@ import SwiftUI
         let named = TitlebarSpace(frame:chat,controls:[action],title:"短标题",rightPanelOpen:false)
         precondition(bars.fitting(named,offset:0)?.0.rootView.style == .full)
         print("New chat: unknown -> compact -> full", rect.minX, rect.maxX)
+        // A reply opens a PDF without a toggle click. Even when the tab
+        // record still says "closed", keep the strip in the conversation.
+        let pdfWindow = CGRect(x:0,y:0,width:1290,height:858)
+        let pdfTitle = CGRect(x:303,y:9,width:229,height:28)
+        var panel = PanelSizing()
+        panel.observe(HeaderPanel.read(frame:pdfWindow,toolbarEnd:820,tabStart:833,expanded:true))
+        func previewBar() -> (NSHostingView<MeterBar>,NSRect)? {
+            let layout = TitlebarSpace(frame:pdfWindow,controls:[pdfTitle],rightPanelOpen:panel.isOpen(saved:false),
+                                       panelWidth:panel.width(in:pdfWindow,now:1),sidebarWidth:295,
+                                       confirmedClosed:panel.header == .closed)
+            return bars.fitting(layout,offset:0)
+        }
+        guard let (strip,box) = previewBar() else { fatalError("missing preview strip") }
+        precondition(strip.rootView.style.showsSpeed && box.minX >= 542 && box.maxX == 750)
+        panel.observe(.closed)
+        precondition(previewBar()?.0.rootView.style == .full && previewBar()?.1.maxX == 1176)
+        print("Reply preview: speed retained, full strip restored",box.minX,box.maxX)
         // Actual geometry of a 1269 pt window, with 438 pt usable after clearance.
         func choose(_ width: CGFloat) -> MeterBar.Style? {
             let frame = CGRect(x:0,y:0,width:831+width,height:805)
