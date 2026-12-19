@@ -44,7 +44,7 @@ final class TopicAlerts: NSObject, NSMenuDelegate {
     private let banners = TopicBanners()
     let menu = NSMenu(title: "话题提醒")
     private var recent: [TopicNotice] = []
-    private var status = "正在连接 Codex"
+    private var status = "提醒未开启"
     private var locked = false
     private var asleep = false
     private var inactive = false
@@ -52,7 +52,6 @@ final class TopicAlerts: NSObject, NSMenuDelegate {
     init(directory: URL) {
         self.directory = directory
         super.init()
-        UserDefaults.standard.register(defaults: TopicAlertSettings.values)
         menu.delegate = self
         banners.onClick = { [weak self] in self?.open($0) }
         let ws = NSWorkspace.shared.notificationCenter
@@ -66,12 +65,24 @@ final class TopicAlerts: NSObject, NSMenuDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(reposition),
                                                 name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    func start() {
+        TopicAlertSettings.configure {
+            let alert = NSAlert()
+            alert.messageText = "要开启任务提醒吗？"
+            alert.informativeText = "Codex 有问题等你回答，或一轮任务完成时，屏幕右上角会出现静音提醒。\n\n不开启也能正常查看用量。以后可在菜单栏的「话题提醒」中更改。"
+            alert.addButton(withTitle: "开启提醒")
+            alert.addButton(withTitle: "不开启").keyEquivalent = "\u{1b}"
+            NSApp.activate(ignoringOtherApps: true)
+            return alert.runModal() == .alertFirstButtonReturn
+        }
         updateMonitoring()
     }
 
     // The title bar follows the foreground window. Alerts must keep working after the user switches apps.
     private func updateMonitoring() {
-        guard TopicAlertSettings.on(TopicAlertSettings.question) || TopicAlertSettings.on(TopicAlertSettings.complete) else {
+        guard TopicAlertSettings.on(TopicAlertSettings.enabled) else {
             monitor = nil
             status = "提醒已关闭"
             banners.clear()
@@ -130,11 +141,18 @@ final class TopicAlerts: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         add(status)
         menu.addItem(.separator())
-        for (key,title) in [(TopicAlertSettings.question,"问题卡片出现时提醒"), (TopicAlertSettings.complete,"本轮任务完成时提醒"),
-                            (TopicAlertSettings.hold,"问题提醒保留至手动关闭"), (TopicAlertSettings.names,"显示话题名称")] {
-            let row = add(title, #selector(toggle(_:)))
-            row.representedObject = key
-            row.state = TopicAlertSettings.on(key) ? .on : .off
+        let enabled = TopicAlertSettings.on(TopicAlertSettings.enabled)
+        let master = add("开启任务提醒", #selector(toggle(_:)))
+        master.representedObject = TopicAlertSettings.enabled
+        master.state = enabled ? .on : .off
+        if enabled {
+            for (key,title) in [(TopicAlertSettings.question,"问题卡片出现时提醒"), (TopicAlertSettings.complete,"本轮任务完成时提醒"),
+                                (TopicAlertSettings.hold,"问题提醒保留至手动关闭"), (TopicAlertSettings.names,"显示话题名称")] {
+                let row = add(title, #selector(toggle(_:)))
+                row.representedObject = key
+                row.state = TopicAlertSettings.on(key) ? .on : .off
+                row.indentationLevel = 1
+            }
         }
         menu.addItem(.separator())
         add("预览两种提醒", #selector(preview), icon: "macwindow.on.rectangle")
@@ -158,7 +176,7 @@ final class TopicAlerts: NSObject, NSMenuDelegate {
     }
     @objc private func toggle(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
-        UserDefaults.standard.set(!TopicAlertSettings.on(key), forKey: key)
+        TopicAlertSettings.toggle(key)
         if key == TopicAlertSettings.names { banners.clear() }
         updateMonitoring()
     }

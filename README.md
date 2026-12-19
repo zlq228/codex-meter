@@ -2,7 +2,7 @@
 
 **这周还剩多少额度？当前对话还能放下多少内容？** 看一眼标题栏就知道。点开任意指标，展开详情，再点另一项直接切换。
 
-Mac 版源码还支持[话题提醒](#mac-话题提醒)。Codex 需要你回答问题或完成一轮任务时，屏幕右上角会弹出静音提示。
+Mac 版源码还支持[话题提醒](#mac-话题提醒)。开启后，Codex 需要你回答问题或完成一轮任务时，屏幕右上角会弹出静音提示。
 
 ## 让 AI 帮你安装
 
@@ -45,14 +45,16 @@ Mac 版源码还支持[话题提醒](#mac-话题提醒)。Codex 需要你回答�
 
 ## Mac 话题提醒
 
-让 Codex 跑着任务，切到其他应用继续工作。出现需要你做选择的问题卡片时，Meter 会在屏幕右上角显示话题名称。即使正在看这个话题，也能收到提醒。点击弹窗可回到对应对话，点击右上角的 × 只关闭提醒。
+第一次打开带此功能的 Mac 版时，Meter 会问你是否开启任务提醒。选「开启提醒」即可接收问题和完成提醒，选「不开启」仍能正常查看用量。Meter 会记住选择，以后可在**菜单栏仪表图标 → 话题提醒 → 开启任务提醒**随时更改。
+
+切到其他应用工作时，如果 Codex 弹出问题卡片，Meter 会在屏幕右上角显示话题名称。即使正在看这个话题，也能收到提醒。点击弹窗可回到对应对话，点击右上角的 × 只关闭提醒。
 
 <p>
   <img src="docs/topic-question.png" width="330" alt="有问题等你回答，示例话题为选择文档修改方案">
   <img src="docs/topic-complete.png" width="330" alt="本轮任务已完成，示例话题为生成本周用量报告">
 </p>
 
-两种提醒默认开启，全程静音，不抢输入焦点，不增加菜单栏图标、红点或数字。上图使用示例话题。
+两种提醒全程静音，不抢输入焦点，不增加菜单栏图标、红点或数字。上图使用示例话题。
 
 | 提醒 | 触发时机 | 默认停留 |
 | --- | --- | --- |
@@ -118,6 +120,8 @@ swiftc Sources/TitlebarSpace.swift Tests/Placement.swift -o placement-tests
 mkdir -p build
 swiftc Sources/TopicReader.swift Tests/TopicAlerts.swift -o build/topic-tests
 ./build/topic-tests
+swiftc Sources/TopicReader.swift Sources/TopicBanners.swift Tests/TopicAlertSettings.swift -o build/topic-settings-tests
+./build/topic-settings-tests
 ```
 
 ## 设计参考

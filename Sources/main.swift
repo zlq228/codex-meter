@@ -151,6 +151,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             topicAlerts = alerts
             let row = menu.addItem(withTitle:"话题提醒",action:nil,keyEquivalent:"")
             row.submenu = alerts.menu
+            DispatchQueue.main.async { alerts.start() }
         }
         menu.addItem(withTitle:"恢复位置与自动跟随",action:#selector(reset),keyEquivalent:"").target = self
         menu.addItem(.separator())
