@@ -1,12 +1,40 @@
 import Cocoa
 
 enum TopicAlertSettings {
+    // Missing means the user has never been asked. Do not register a default for this key.
+    static let enabled = "topicAlerts.enabled"
     static let question = TopicAlertKind.question.rawValue
     static let complete = TopicAlertKind.complete.rawValue
     static let names = "topicAlerts.names"
     static let hold = "topicAlerts.hold"
     static let values = [question: true, complete: true, names: true, hold: false]
     static func on(_ key: String) -> Bool { UserDefaults.standard.bool(forKey: key) }
+
+    static func configure(in store: UserDefaults = .standard, ask: () -> Bool) {
+        store.register(defaults: values)
+        guard store.object(forKey: enabled) == nil else { return }
+        setEnabled(ask(), in: store)
+    }
+
+    static func setEnabled(_ value: Bool, in store: UserDefaults = .standard) {
+        // Preserve per-event choices unless both were explicitly disabled.
+        if value && !store.bool(forKey: question) && !store.bool(forKey: complete) {
+            store.set(true, forKey: question)
+            store.set(true, forKey: complete)
+        }
+        store.set(value, forKey: enabled)
+    }
+
+    static func toggle(_ key: String, in store: UserDefaults = .standard) {
+        if key == enabled {
+            setEnabled(!store.bool(forKey: enabled), in: store)
+            return
+        }
+        store.set(!store.bool(forKey: key), forKey: key)
+        if !store.bool(forKey: question) && !store.bool(forKey: complete) {
+            setEnabled(false, in: store)
+        }
+    }
 }
 
 private extension NSColor {
@@ -40,13 +68,13 @@ private final class TopicClickView: NSView {
 
 // A self-contained, non-activating banner. The only interactive regions are the card and its close button.
 private final class TopicAlertCard: NSView {
-    static let size = NSSize(width: 354, height: 86)
+    static let size = NSSize(width: 340, height: 68)
     fileprivate let main = TopicClickView()
     fileprivate let close = TopicClickView()
     let event: TopicNotice
     private var over = false
     private var overClose = false
-    private let closeRect = NSRect(x: 314, y: 42, width: 32, height: 32)
+    private let closeRect = NSRect(x: 304, y: 31, width: 32, height: 32)
     private let name: String
     private let stamp: String
 
@@ -58,7 +86,7 @@ private final class TopicAlertCard: NSView {
         self.stamp = fmt.string(from: event.date)
         super.init(frame: NSRect(origin: .zero, size: TopicAlertCard.size))
         wantsLayer = true
-        layer?.cornerRadius = 20
+        layer?.cornerRadius = 17
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         main.frame = bounds
@@ -93,30 +121,131 @@ private final class TopicAlertCard: NSView {
         }
         tinted.draw(in: NSRect(x: rect.midX-size.width/2, y: rect.midY-size.height/2, width: size.width, height: size.height))
     }
-    override func draw(_ dirtyRect: NSRect) {
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua,.aqua]) == .darkAqua
-        let question = event.kind == .question
-        let base = NSColor(rgb: dark ? (over ? 0x35363D : 0x2A2B32) : (over ? 0xF6F8FF : 0xFEFEFF))
-        let ink = NSColor(rgb: dark ? 0xF7F8FF : 0x191D28)
-        let muted = NSColor(rgb: dark ? 0xCDD0DC : 0x515767)
-        let minor = NSColor(rgb: dark ? 0xB0B5C3 : 0x747B8C)
-        let frame = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 19.5, yRadius: 19.5)
-        base.setFill(); frame.fill()
-        NSColor(rgb: dark ? 0xFFFFFF : 0x141A34, alpha: dark ? 0.17 : 0.13).setStroke()
-        frame.lineWidth = 1; frame.stroke()
-        let tile = NSBezierPath(roundedRect: NSRect(x: 17, y: 21, width: 44, height: 44), xRadius: 14, yRadius: 14)
-        let first = NSColor(rgb: question ? 0x7885FF : 0x28BC9C)
-        let last = NSColor(rgb: question ? 0x5245DA : 0x007B68)
-        NSGradient(starting: first, ending: last)?.draw(in: tile, angle: -65)
-        symbol(event.kind.symbol, in: NSRect(x: 25, y: 29, width: 28, height: 28), color: .white, weight: .medium)
-        text(event.kind.label, NSRect(x: 75, y: 42, width: 172, height: 25), .systemFont(ofSize: 15, weight: .semibold), ink)
-        text(name, NSRect(x: 75, y: 16, width: 248, height: 23), .systemFont(ofSize: 13.5), muted)
-        text(stamp, NSRect(x: 262, y: 44, width: 48, height: 20), .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular), minor, right: true)
-        if overClose {
-            minor.withAlphaComponent(0.15).setFill()
-            NSBezierPath(ovalIn: closeRect.insetBy(dx: 5, dy: 5)).fill()
+    // All coordinates are in points. Keep the miniature artwork crisp at either backing scale.
+    private func illustration(question: Bool, dark: Bool) {
+        let bright = NSColor(rgb: question ? 0x9184FF : 0x35D1AD)
+        let deep = NSColor(rgb: question ? 0x5742DB : 0x00866B)
+        func sparkle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ opacity: CGFloat) {
+            let star = NSBezierPath()
+            star.move(to: NSPoint(x:x, y:y+r))
+            for (dx,dy) in [(r,CGFloat(0)), (0,-r), (-r,0), (0,r)] {
+                star.curve(to: NSPoint(x:x+dx,y:y+dy), controlPoint1: NSPoint(x:x,y:y), controlPoint2: NSPoint(x:x,y:y))
+            }
+            bright.withAlphaComponent(opacity).setFill()
+            star.fill()
         }
-        symbol("xmark", in: closeRect.insetBy(dx: 10, dy: 10), color: overClose ? ink : minor, weight: .semibold)
+        func shadow(_ color: NSColor, _ blur: CGFloat, _ drop: Int) {
+            let sh = NSShadow()
+            sh.shadowColor = color
+            sh.shadowOffset = NSSize(width:0, height:drop)
+            sh.shadowBlurRadius = blur
+            sh.set()
+        }
+        func line(_ x: CGFloat, _ y: CGFloat, _ length: CGFloat) {
+            let rect = NSRect(x:x,y:y,width:length,height:3)
+            bright.withAlphaComponent(dark ? 0.75 : 0.50).setFill()
+            NSBezierPath(roundedRect:rect,xRadius:1.5,yRadius:1.5).fill()
+        }
+        sparkle(68, 72, 6.5, 0.90)
+        sparkle(17, 29, 4.5, 0.72)
+        bright.withAlphaComponent(0.62).setFill()
+        NSBezierPath(ovalIn:NSRect(x:73,y:59,width:3.5,height:3.5)).fill()
+
+        NSGraphicsContext.saveGraphicsState()
+        var tilt = AffineTransform()
+        tilt.translate(x:39, y:52)
+        tilt.rotate(byDegrees:11)
+        (tilt as NSAffineTransform).concat()
+        let sheet = NSBezierPath(roundedRect:NSRect(x:-20,y:-17,width:40,height:36), xRadius:10, yRadius:10)
+        NSGraphicsContext.saveGraphicsState()
+        shadow(deep.withAlphaComponent(0.20), 5, -2)
+        (dark ? NSColor(rgb:question ? 0x514979 : 0x2A6058) : .white).setFill()
+        sheet.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        (dark ? NSColor.white : bright).withAlphaComponent(0.25).setStroke()
+        sheet.lineWidth = 0.9
+        sheet.stroke()
+        line(-12,6,22)
+        line(-12,-1,14)
+        line(-12,-8,9)
+        NSGraphicsContext.restoreGraphicsState()
+
+        let badge: NSBezierPath
+        if question {
+            badge = NSBezierPath(roundedRect:NSRect(x:35,y:24,width:37,height:31), xRadius:12, yRadius:12)
+            let tail = NSBezierPath()
+            tail.move(to:NSPoint(x:51,y:27))
+            tail.curve(to:NSPoint(x:64,y:18.7), controlPoint1:NSPoint(x:55,y:22), controlPoint2:NSPoint(x:59,y:19))
+            tail.curve(to:NSPoint(x:64,y:28), controlPoint1:NSPoint(x:66,y:18.5), controlPoint2:NSPoint(x:62,y:22))
+            tail.close()
+            badge.append(tail)
+        } else {
+            badge = NSBezierPath(ovalIn:NSRect(x:36,y:19,width:37,height:37))
+        }
+        NSGraphicsContext.saveGraphicsState()
+        shadow(deep.withAlphaComponent(0.34), 5, -2)
+        deep.setFill()
+        badge.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        NSGradient(starting:bright,ending:deep)?.draw(in:badge,angle:-68)
+        let mark = NSBezierPath()
+        if question {
+            mark.move(to:NSPoint(x:48.6,y:43.9))
+            mark.curve(to:NSPoint(x:58.3,y:44.2),controlPoint1:NSPoint(x:49.1,y:49.7),controlPoint2:NSPoint(x:58.1,y:49.1))
+            mark.curve(to:NSPoint(x:53.3,y:37),controlPoint1:NSPoint(x:58.5,y:40),controlPoint2:NSPoint(x:53.3,y:40.6))
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn:NSRect(x:51.5,y:30.1,width:3.7,height:3.7)).fill()
+        } else {
+            mark.move(to:NSPoint(x:46.5,y:37.5))
+            mark.line(to:NSPoint(x:52,y:32))
+            mark.line(to:NSPoint(x:63,y:43.3))
+        }
+        mark.lineWidth = question ? 3 : 3.6
+        mark.lineCapStyle = .round
+        mark.lineJoinStyle = .round
+        NSColor.white.setStroke()
+        mark.stroke()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        let question = event.kind == .question
+        let tint = NSColor(rgb: question ? (dark ? 0xBEB3FF : 0x5A44C7) : (dark ? 0x6FE2C2 : 0x007A62))
+        let base = NSColor(rgb: dark ? 0x23242B : 0xFFFFFF)
+        let ink = NSColor(rgb: dark ? 0xF8F8FC : 0x171824)
+        let minor = NSColor(rgb: dark ? 0xABAEBF : 0x767787)
+        let edge = base.blended(withFraction:dark ? 0.20 : 0.125,of:tint) ?? base
+        let end = base.blended(withFraction:over ? 0.07 : 0.01,of:tint) ?? base
+        let frame = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5), xRadius:16.5,yRadius:16.5)
+        NSGradient(colors:[edge,end,base])?.draw(in:frame, angle:-14)
+        tint.withAlphaComponent(dark ? 0.32 : 0.18).setStroke()
+        frame.lineWidth = 1
+        frame.stroke()
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.cgContext.translateBy(x: -1, y: -3.5)
+        NSGraphicsContext.current?.cgContext.scaleBy(x: 0.78, y: 0.78)
+        illustration(question:question,dark:dark)
+        NSGraphicsContext.restoreGraphicsState()
+        let title = over && event.link != nil ? (question ? "前往回答" : "查看结果") : event.kind.label
+        let labelFont = NSFont.systemFont(ofSize:13,weight:.semibold)
+        let x: CGFloat = 68
+        text(title,NSRect(x:x,y:33,width:142,height:23),labelFont,tint)
+        let divider = x + ceil((title as NSString).size(withAttributes:[.font:labelFont]).width) + 10
+        minor.withAlphaComponent(0.6).setFill()
+        NSBezierPath(ovalIn:NSRect(x:divider,y:45,width:3,height:3)).fill()
+        text(stamp,NSRect(x:divider+12,y:34,width:70,height:21),
+             .monospacedDigitSystemFont(ofSize:12,weight:.regular),minor)
+        text(name,NSRect(x:x,y:3,width:228,height:30),.systemFont(ofSize:16,weight:.semibold),ink)
+
+        if overClose {
+            minor.withAlphaComponent(0.14).setFill()
+            NSBezierPath(ovalIn:closeRect.insetBy(dx:4,dy:4)).fill()
+        }
+        symbol("xmark",in:closeRect.insetBy(dx:10,dy:10),color:overClose ? ink : minor,weight:.medium)
+        if event.link != nil {
+            symbol("arrow.up.right",in:NSRect(x:313,y:15,width:14,height:14),color:over ? tint : minor.withAlphaComponent(0.8),weight:.medium)
+        }
     }
 }
 
@@ -233,7 +362,7 @@ final class TopicBanners {
         guard let screen = current ?? screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         screenID = key(screen)
         let area = screen.visibleFrame
-        let step = TopicAlertCard.size.height + 10
+        let step = TopicAlertCard.size.height + 8
         let capacity = min(4, max(1, Int((area.height-16)/step)))
         while !backlog.isEmpty && visible.count < capacity {
             let event = backlog.removeFirst()

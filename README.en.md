@@ -39,14 +39,16 @@ Meter identifies Codex and ChatGPT Work windows using the Windows package identi
 
 ## Silent conversation alerts on macOS
 
-When a question card appears during a task, Meter shows a banner in the upper-right corner for 30 seconds. A normal turn completion gets an 8-second banner. Both work while Codex is in the foreground or background. Failed or interrupted turns and child agents do not trigger completion alerts.
+The first time you open a Mac build with this feature, Meter asks whether to enable alerts. Choose **开启提醒** to turn them on or **不开启** to keep only usage tracking. Meter remembers your choice. You can change it from the menu bar gauge under **话题提醒 → 开启任务提醒**.
+
+With alerts enabled, when a question card appears during a task, Meter shows a banner in the upper-right corner for 30 seconds. A normal turn completion gets an 8-second banner. Both work while Codex is in the foreground or background. Failed or interrupted turns and child agents do not trigger completion alerts.
 
 <p>
   <img src="docs/topic-question.png" width="330" alt="Question waiting for an answer in a sample conversation">
   <img src="docs/topic-complete.png" width="330" alt="Completed turn in a sample conversation">
 </p>
 
-Click a banner to open its conversation, hover to pause the timer, or click × to dismiss. The banners are silent and leave keyboard focus alone. Meter uses its existing menu bar gauge with no badge. Under **话题提醒** you can toggle either alert, hide titles, keep question banners on screen longer, preview both styles, or reopen the six most recent alerts. Both types are enabled by default.
+Click a banner to open its conversation, hover to pause the timer, or click × to dismiss. The banners are silent and leave keyboard focus alone. Meter uses its existing menu bar gauge with no badge. Under **话题提醒** you can toggle either alert, hide titles, keep question banners on screen longer, preview both styles, or reopen the six most recent alerts.
 
 The reader uses local desktop records in `thread_history_1.sqlite` and `state_5.sqlite` under `CODEX_HOME`. It checks question markers, turn status and conversation names without displaying prompt or answer text. Recent alerts live in memory until you quit. Turning off both types stops the alert reader. Desktop app changes may affect detection or links.
 
@@ -94,6 +96,8 @@ swiftc Sources/TitlebarSpace.swift Tests/Placement.swift -o placement-tests
 mkdir -p build
 swiftc Sources/TopicReader.swift Tests/TopicAlerts.swift -o build/topic-tests
 ./build/topic-tests
+swiftc Sources/TopicReader.swift Sources/TopicBanners.swift Tests/TopicAlertSettings.swift -o build/topic-settings-tests
+./build/topic-settings-tests
 ```
 
 [Report an issue](https://github.com/zlq228/codex-meter/issues) with redacted steps and version information. Keep credentials, logs and private conversations out of reports.
