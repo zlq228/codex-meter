@@ -37,6 +37,21 @@ Meter identifies Codex and ChatGPT Work windows using the Windows package identi
 4. Launch Meter. Look for a gauge in the Mac menu bar, then return to Codex. If the title bar is too narrow, use the gauge → **查看用量详情** to view the same data.
 5. Optionally enable **Codex Meter** in **System Settings → Privacy & Security → Accessibility**. Granting access to ChatGPT alone does not grant access to Meter. This allows reading the front window title and toolbar geometry for closer alignment and conversation matching.
 
+## Silent conversation alerts on macOS
+
+When a question card appears during a task, Meter shows a banner in the upper-right corner for 30 seconds. A normal turn completion gets an 8-second banner. Both work while Codex is in the foreground or background. Failed or interrupted turns and child agents do not trigger completion alerts.
+
+<p>
+  <img src="docs/topic-question.png" width="330" alt="Question waiting for an answer in a sample conversation">
+  <img src="docs/topic-complete.png" width="330" alt="Completed turn in a sample conversation">
+</p>
+
+Click a banner to open its conversation, hover to pause the timer, or click × to dismiss. The banners are silent and leave keyboard focus alone. Meter uses its existing menu bar gauge with no badge. Under **话题提醒** you can toggle either alert, hide titles, keep question banners on screen longer, preview both styles, or reopen the six most recent alerts. Both types are enabled by default.
+
+The reader uses local desktop records in `thread_history_1.sqlite` and `state_5.sqlite` under `CODEX_HOME`. It checks question markers, turn status and conversation names without displaying prompt or answer text. Recent alerts live in memory until you quit. Turning off both types stops the alert reader. Desktop app changes may affect detection or links.
+
+This feature is in the [macOS source build](#build-and-test). The v1.4.8 downloads and Windows preview do not include it.
+
 ## Read the numbers
 
 | UI label | Meaning |
@@ -76,6 +91,9 @@ swiftc Sources/Metrics.swift Sources/Quota.swift Tests/main.swift -o meter-tests
 ./meter-tests
 swiftc Sources/TitlebarSpace.swift Tests/Placement.swift -o placement-tests
 ./placement-tests
+mkdir -p build
+swiftc Sources/TopicReader.swift Tests/TopicAlerts.swift -o build/topic-tests
+./build/topic-tests
 ```
 
 [Report an issue](https://github.com/zlq228/codex-meter/issues) with redacted steps and version information. Keep credentials, logs and private conversations out of reports.

@@ -124,6 +124,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     var lastData = Date.distantPast
     var monitor: Any?
     var status: NSStatusItem!
+    private var topicAlerts: TopicAlerts?
     var diagnostic = CommandLine.arguments.contains("--check-host")
     func applicationDidFinishLaunching(_ notification:Notification) {
         if !diagnostic && NSRunningApplication.runningApplications(withBundleIdentifier:"local.codexmeter.app").count > 1 {
@@ -145,6 +146,12 @@ final class Controller: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle:"查看用量详情",action:#selector(showMenuDetails),keyEquivalent:"").target = self
         menu.addItem(withTitle:"切换到 Codex 查看用量",action:#selector(focusHost),keyEquivalent:"").target = self
+        if !diagnostic {
+            let alerts = TopicAlerts(directory: home)
+            topicAlerts = alerts
+            let row = menu.addItem(withTitle:"话题提醒",action:nil,keyEquivalent:"")
+            row.submenu = alerts.menu
+        }
         menu.addItem(withTitle:"恢复位置与自动跟随",action:#selector(reset),keyEquivalent:"").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle:"退出 Codex Meter",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")

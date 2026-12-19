@@ -2,6 +2,8 @@
 
 **这周还剩多少额度？当前对话还能放下多少内容？** 看一眼标题栏就知道。点开任意指标，展开详情，再点另一项直接切换。
 
+Mac 版源码还支持[话题提醒](#mac-话题提醒)。Codex 需要你回答问题或完成一轮任务时，屏幕右上角会弹出静音提示。
+
 ## 让 AI 帮你安装
 
 复制这句话给能下载文件、操作本机的 AI，例如 Codex 桌面端。
@@ -41,6 +43,26 @@
 
 > 下载版使用本机临时签名，未经 Apple 公证。若 macOS 提示无法验证开发者，请先看[校验与首次打开说明](docs/SETUP.md#首次打开)。GitHub 的 Code → Download ZIP 提供源码，直接使用请下载上方的应用包。
 
+## Mac 话题提醒
+
+让 Codex 跑着任务，切到其他应用继续工作。出现需要你做选择的问题卡片时，Meter 会在屏幕右上角显示话题名称。即使正在看这个话题，也能收到提醒。点击弹窗可回到对应对话，点击右上角的 × 只关闭提醒。
+
+<p>
+  <img src="docs/topic-question.png" width="330" alt="有问题等你回答，示例话题为选择文档修改方案">
+  <img src="docs/topic-complete.png" width="330" alt="本轮任务已完成，示例话题为生成本周用量报告">
+</p>
+
+两种提醒默认开启，全程静音，不抢输入焦点，不增加菜单栏图标、红点或数字。上图使用示例话题。
+
+| 提醒 | 触发时机 | 默认停留 |
+| --- | --- | --- |
+| 有问题等你回答 | 运行中出现问题卡片。一张卡片有多个选项或问题也只提醒一次。 | 30 秒 |
+| 本轮任务已完成 | 用户话题的一轮任务正常结束。中断、失败和后台子任务不会触发。 | 8 秒 |
+
+点菜单栏的**仪表图标 → 话题提醒**，可分别开关两类提醒、预览弹窗、隐藏话题名称或查看最近六条提醒。鼠标悬停会暂停倒计时。[更多设置与排查](docs/SETUP.md#话题提醒)
+
+此功能仅适用于支持本机话题记录的 macOS 桌面端。**v1.4.8 下载包和 Windows 预览版不包含此功能**，可先[从源码构建](#macos)。
+
 ## 一行数字，四种用法
 
 | 点击这里 | 能看到什么 |
@@ -62,6 +84,7 @@
 
 - **账号额度**由本机 Codex CLI 通过官方服务查询。Meter 不直接读取 `auth.json`，也不会向项目作者上传日志。
 - **上下文、速度和历史**来自本地 Codex 记录。总量可能包含多个账号、归档、CLI 和子任务，不能用于核对账单。旧版客户端、远程会话或记录缺失时，部分指标可能显示「—」。
+- **话题提醒**从本地数据库只读查询提问标记、任务状态和话题名，弹窗不展示问题或回答正文。最近提醒仅存在内存中，退出 Meter 即清空。
 
 [Mac 配置与故障排查](docs/SETUP.md) · [Windows 配置与故障排查](docs/WINDOWS.md) · [反馈问题](https://github.com/zlq228/codex-meter/issues)（请隐去账号、会话内容和本机路径）
 
@@ -92,6 +115,9 @@ swiftc Sources/Metrics.swift Sources/Quota.swift Tests/main.swift -o meter-tests
 ./meter-tests
 swiftc Sources/TitlebarSpace.swift Tests/Placement.swift -o placement-tests
 ./placement-tests
+mkdir -p build
+swiftc Sources/TopicReader.swift Tests/TopicAlerts.swift -o build/topic-tests
+./build/topic-tests
 ```
 
 ## 设计参考
