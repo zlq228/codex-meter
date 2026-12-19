@@ -39,10 +39,12 @@ namespace CodexMeter
         PanelMotion motion = new PanelMotion();
         int generation;
         double nextLayout, settleUntil, animationUntil, titleUntil, downX, downY, dividerOffset, lastPanelWidth;
-        bool readingLayout, layoutReady, pressed, tracking, dividerDrag, contentPress;
+        bool readingLayout, layoutReady, pressed, tracking, dividerDrag, contentPress, previewPress;
         bool? open;
         double Now => clock.Elapsed.TotalSeconds;
         double PanelWidth => motion.Width(layout.Width(host.Width), Now);
+        bool HasPreviewExit => measured != null && measured.Controls.Any(c => c.Role == HeaderRole.Tab) &&
+            measured.Controls.Any(c => Titlebar.PreviewExit(host.Width,c));
         readonly Scanner scanner = new Scanner();
         readonly double scale;
         Snapshot data = new Snapshot();
@@ -158,6 +160,12 @@ namespace CodexMeter
             dirty = true;
         }
 
+        void HideAttached()
+        {
+            if (strip.IsVisible) strip.Hide();
+            if (!manual && tab >= 0) ClosePanel();
+        }
+
         void OpenTray()
         {
             strip.Hide();
@@ -224,7 +232,7 @@ namespace CodexMeter
                 contentPress = false;
                 if (Host.GetForegroundWindow() != host.Handle || strip.IsMouseOver || panel.IsMouseOver ||
                     !host.Pointer(out downX, out downY)) return;
-                double? divider = open == true ? host.Width - PanelWidth : (double?)null;
+                double? divider = open == true ? host.Width - PanelWidth : host.Width - measured?.Summary.Width;
                 if (!Titlebar.DragHandle(downX, downY, host.Width, host.Height, divider))
                 {
                     contentPress = true;
@@ -232,20 +240,22 @@ namespace CodexMeter
                 }
                 dividerOffset = downX - divider.GetValueOrDefault();
                 dividerDrag = divider.HasValue && Math.Abs(dividerOffset) <= 9;
+                previewPress = HasPreviewExit || motion.FullPreview(host.Width,layout.Sidebar,layout.FullPreview);
                 tracking = true;
                 InvalidateHeader();
-                strip.Hide();
-                ClosePanel();
+                HideAttached();
                 return;
             }
             if (!tracking)
             {
                 if (contentPress && Host.GetForegroundWindow() == host.Handle &&
                     host.Pointer(out double upX, out double upY) &&
-                    Titlebar.ReplyClick(downX,downY,upX,upY,layout.Sidebar,host.Width,host.Height))
+                    Titlebar.ContentClick(downX,downY,upX,upY,host.Width,host.Height))
                 {
                     motion.ReplyClicked(Now);
-                    InvalidateHeader(keepControls:true);
+                    // Sidebar navigation can restore a summary with no tab record.
+                    if (downX < layout.Sidebar) titleUntil = Now + PanelMotion.Animation;
+                    InvalidateHeader(keepControls:downX >= layout.Sidebar);
                     Tick();
                 }
                 contentPress = false;
@@ -256,7 +266,25 @@ namespace CodexMeter
             if (host.Pointer(out double x, out double y))
             {
                 if (dividerDrag && Math.Abs(downX - x) >= 2)
-                    motion.Drop(host.Width - x + dividerOffset, now);
+                {
+                    if (open == true) motion.Drop(host.Width - x + dividerOffset, now);
+                    else
+                    {
+                        titleUntil = now + PanelMotion.Animation;
+                        motion.ReplyClicked(now);
+                    }
+                }
+                else if (y <= 48 && (previewPress || (open == true && Math.Abs(host.Width-Titlebar.Caption-58-x) <= 16)))
+                {
+                    // The exit button overlaps the usual sidebar toggle.
+                    settleUntil = now + PanelMotion.Animation;
+                    motion.ReplyClicked(now);
+                }
+                else if (SummaryPanel.ToggleHit(x,y,host.Width))
+                {
+                    titleUntil = now + PanelMotion.Animation;
+                    motion.ReplyClicked(now);
+                }
                 else if (Titlebar.ToggleHit(downX, downY, host.Width) && Titlebar.ToggleHit(x, y, host.Width))
                 {
                     motion.Toggle(open, now);
@@ -284,13 +312,16 @@ namespace CodexMeter
                 bool titleChanged = route != result.Route || layout.HeaderTitle != result.HeaderTitle;
                 if (titleChanged)
                 {
-                    strip.Hide();
+                    HideAttached();
                     titleUntil = Now + PanelMotion.Animation;
                 }
-                if (!layoutReady || titleChanged || layout.Open != result.Open ||
+                bool previewChanged = layout.FullPreview != result.FullPreview;
+                if (!layoutReady || titleChanged || layout.Open != result.Open || previewChanged ||
                     layout.Fraction != result.Fraction || layout.Sidebar != result.Sidebar)
                 {
-                    if (layout.Fraction != result.Fraction || layout.Sidebar != result.Sidebar) motion.Resized();
+                    if (previewChanged || layout.Fraction != result.Fraction || layout.Sidebar != result.Sidebar)
+                        motion.Resized();
+                    if (previewChanged && result.FullPreview) HideAttached();
                     InvalidateHeader();
                 }
                 if (!recovery.Ready)
@@ -308,7 +339,7 @@ namespace CodexMeter
 
         void Tick()
         {
-            if (selecting && panel.IsVisible) return;
+            if (manual && selecting && panel.IsVisible) return;
             if (quota != null && (DateTime.UtcNow - lastQuota).TotalSeconds > 150)
             {
                 quota = null;
@@ -316,12 +347,13 @@ namespace CodexMeter
             }
             if (manual) { Refresh(); if (dirty && !panel.IsMouseOver) { Details(); dirty = false; } return; }
             IntPtr foreground = Host.GetForegroundWindow();
-            bool ours = Own(foreground);
+            // A WPF dropdown has its own HWND. Keep checking Codex while it
+            // is open, but don't rebuild the picker under the pointer.
+            bool ours = Own(foreground) || (selecting && panel.IsVisible && Host.IsMeterWindow(foreground));
             var next = Host.Read(ours && host != null ? host.Handle : foreground, scale, selectedDesktop);
             if (next == null)
             {
-                strip.Hide();
-                if (tab >= 0) ClosePanel();
+                HideAttached();
                 if (host != null) InvalidateHeader();
                 host = null;
                 pointer.Stop();
@@ -336,7 +368,7 @@ namespace CodexMeter
                 if (next.Path != null && next.Path != lastDesktop && quota == null) quotaAt = DateTime.MinValue;
                 if (changed)
                 {
-                    strip.Hide();
+                    HideAttached();
                     pinned = route = null;
                     scanAt = DateTime.MinValue;
                     layoutReady = false;
@@ -354,7 +386,7 @@ namespace CodexMeter
                     downX = downY = -100;
                 }
                 InvalidateHeader();
-                ClosePanel();
+                if (tab >= 0) ClosePanel();
             }
             if (tab >= 0 && !ours && !strip.IsMouseOver && !panel.IsMouseOver &&
                 Mouse.LeftButton == MouseButtonState.Pressed) ClosePanel();
@@ -363,7 +395,7 @@ namespace CodexMeter
             lastKind = next.Kind;
             allowBundle = next.AllowBundle;
             if (!pointer.IsEnabled) pointer.Start();
-            if (tracking || Now < settleUntil) { strip.Hide(); return; }
+            if (tracking || Now < settleUntil) { HideAttached(); return; }
             var active = motion.Resolve(layout.Open, Now);
             double width = PanelWidth;
             if (active != open || width != lastPanelWidth)
@@ -375,13 +407,22 @@ namespace CodexMeter
             if (!readingLayout && Now >= nextLayout) ReadLayout();
             if (!measuring && !motion.Animating(Now) && DateTime.UtcNow >= measureAt) Measure(next);
             Refresh();
+            // Keep both readers active while hidden. Exiting annotation mode
+            // often leaves the outer window and its title unchanged.
+            bool full = motion.HideForPreview(host.Width,layout.Sidebar,layout.FullPreview,Now) || HasPreviewExit;
+            if ((full || open == true) && measured == null)
+            {
+                HideAttached();
+                dirty = true;
+                return;
+            }
             // Wait for a fresh title measurement when the name changes
             // before expanding into space previously occupied by a prompt.
-            if (Now < titleUntil && measured == null) { strip.Hide(); return; }
+            if (Now < titleUntil && measured == null) { HideAttached(); return; }
             if (!dirty) return;
             Theme();
-            ShowStrip();
-            if (tab >= 0 && !panel.IsMouseOver) Details();
+            ShowStrip(full);
+            if (tab >= 0 && !selecting && !panel.IsMouseOver) Details();
             dirty = false;
         }
 
@@ -392,8 +433,9 @@ namespace CodexMeter
             try
             {
                 await Task.Run(() => h.Measure());
-                if (revision == generation && host != null && h.Handle == host.Handle && h.Width == host.Width &&
-                    h.Title == host.Title && h.X == host.X && h.Y == host.Y)
+                if (revision == generation && host != null && h.Handle == host.Handle && h.ProcessId == host.ProcessId &&
+                    h.Title == host.Title && h.X == host.X && h.Y == host.Y && h.Width == host.Width &&
+                    h.Height == host.Height && h.StillMatches())
                 {
                     measured = h;
                     motion.Observe(h.Panel);
@@ -516,38 +558,44 @@ namespace CodexMeter
             return row;
         }
 
-        void ShowStrip()
+        void ShowStrip(bool full)
         {
             var title = layout.VisibleTitle(host.Title);
             bool pendingTitle = title == "" && (route != null || Snapshot.Normalize(host.Title) != "") &&
                 !(measured?.Controls.Any(c => c.Left < host.Width/2 && c.Right > 245 && c.Right-c.Left >= 60) ?? false);
-            if (!recovery.Ready || !layoutReady || pendingTitle)
+            if (!recovery.Ready || !layoutReady || (!full && pendingTitle))
             {
-                strip.Hide();
+                HideAttached();
                 return;
             }
             var label = Text(title, ink, 14);
             label.FontWeight = FontWeights.SemiBold;
             label.Measure(new Size(double.PositiveInfinity, 32));
-            var area = Titlebar.Space(host.Width, layout.Sidebar + 54 + label.DesiredSize.Width,
-                open, PanelWidth, measured?.Controls ?? Enumerable.Empty<HeaderControl>(), motion.ConfirmedClosed);
+            var area = full ? Titlebar.PreviewSpace(host.Width,measured.Controls) :
+                Titlebar.Space(host.Width, layout.Sidebar + 54 + label.DesiredSize.Width,
+                    open, PanelWidth, measured?.Controls ?? Enumerable.Empty<HeaderControl>(), motion.ConfirmedClosed,
+                    measured?.Summary ?? default, layout.Sidebar);
+            if (area.Right <= area.Left) { HideAttached(); return; }
+            var displays = Forms.Screen.AllScreens.Select(s => s.Bounds).ToArray();
+            double top = host.Y + 9;
             foreach (BarMode mode in Enum.GetValues(typeof(BarMode)))
             {
                 var content = Bar(mode);
                 content.Measure(new Size(double.PositiveInfinity, 32));
                 double width = Math.Ceiling(content.DesiredSize.Width);
-                var x = Titlebar.Place(area.Left, area.Right, width, shift);
+                var visible = displays.Where(r => r.Top/scale <= top && r.Bottom/scale >= top + content.DesiredSize.Height)
+                    .Select(r => new HeaderControl(r.Left/scale - host.X, r.Right/scale - host.X));
+                var x = Titlebar.Place(area.Left, area.Right, width, shift, visible);
                 if (!x.HasValue) continue;
                 if (strip.IsVisible && strip.IsMouseOver && strip.Left == host.X + x.Value &&
-                    strip.Top == host.Y + 9 && Math.Ceiling(strip.ActualWidth) == width) return;
+                    strip.Top == top && Math.Ceiling(strip.ActualWidth) == width) return;
                 strip.Content = content;
                 strip.Left = host.X + x.Value;
-                strip.Top = host.Y + 9;
+                strip.Top = top;
                 if (!strip.IsVisible) strip.Show();
                 return;
             }
-            strip.Hide();
-            ClosePanel();
+            HideAttached();
         }
     }
 }

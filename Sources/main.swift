@@ -24,29 +24,42 @@ struct Host {
     var screenBox: CGRect
     var frame: NSRect
     var title: String
+    var previewLeft: CGFloat?
     static func active() -> Host? {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.bundleIdentifier == "com.openai.codex",
               let top = NSScreen.screens.first?.frame.maxY,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else { return nil }
-        for w in list where w["kCGWindowOwnerPID"] as? Int32 == app.processIdentifier && w["kCGWindowLayer"] as? Int == 0 {
-            guard let bounds = w["kCGWindowBounds"] as? [String:Any],
-                  let box = CGRect(dictionaryRepresentation:bounds as CFDictionary), box.width >= 490, box.height >= 300 else { continue }
-            var title = w["kCGWindowName"] as? String ?? ""
-            if ["","ChatGPT","ChatGPT Work","Codex"].contains(title) && AXIsProcessTrusted() {
-                let element = AXUIElementCreateApplication(app.processIdentifier)
-                AXUIElementSetMessagingTimeout(element,0.1)
-                var window:CFTypeRef?, value:CFTypeRef?
-                if AXUIElementCopyAttributeValue(element,kAXFocusedWindowAttribute as CFString,&window) == .success,
-                   let window, CFGetTypeID(window) == AXUIElementGetTypeID(),
-                   AXUIElementCopyAttributeValue(window as! AXUIElement,kAXTitleAttribute as CFString,&value) == .success {
-                    title = value as? String ?? ""
-                }
-            }
-            if ["ChatGPT","ChatGPT Work","Codex"].contains(title) { title = "" }
-            return Host(id:w["kCGWindowNumber"] as? Int ?? 0,pid:app.processIdentifier,screenBox:box,frame:NSRect(x:box.minX,y:top-box.maxY,width:box.width,height:box.height),title:title)
+        let candidates = list.compactMap { w -> (info: [String:Any], box: CGRect)? in
+            guard w["kCGWindowOwnerPID"] as? Int32 == app.processIdentifier, w["kCGWindowLayer"] as? Int == 0,
+                  (w["kCGWindowAlpha"] as? Double ?? 1) > 0,
+                  let bounds = w["kCGWindowBounds"] as? [String:Any],
+                  let box = CGRect(dictionaryRepresentation:bounds as CFDictionary), WindowAnchor.canMeasure(box) else { return nil }
+            return (w,box)
         }
-        return nil
+        guard let front = candidates.first else { return nil }
+        let frames = candidates.map { $0.box }
+        var anchor = WindowAnchor.select(frames)
+        let ax = AXIsProcessTrusted() ? AXUIElementCreateApplication(app.processIdentifier) : nil
+        if let ax {
+            AXUIElementSetMessagingTimeout(ax,0.05)
+            if anchor.index != 0 && ToolbarGeometry.hasTitlebar(ax,frame:front.box) {
+                anchor = WindowAnchor.select(frames,frontHasTitlebar:true)
+            }
+        }
+        let (w,box) = candidates[anchor.index]
+        guard WindowAnchor.canHost(box) else { return nil }
+        var title = w["kCGWindowName"] as? String ?? ""
+        if ["","ChatGPT","ChatGPT Work","Codex"].contains(title), let ax,
+           let window = ToolbarGeometry.windowElement(ax,matching:box) {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(window,kAXTitleAttribute as CFString,&value) == .success {
+                title = value as? String ?? ""
+            }
+        }
+        if ["ChatGPT","ChatGPT Work","Codex"].contains(title) { title = "" }
+        return Host(id:w["kCGWindowNumber"] as? Int ?? 0,pid:app.processIdentifier,screenBox:box,
+                    frame:NSRect(x:box.minX,y:top-box.maxY,width:box.width,height:box.height),title:title,previewLeft:anchor.previewLeft)
     }
 }
 final class Controller: NSObject, NSApplicationDelegate {
@@ -57,14 +70,17 @@ final class Controller: NSObject, NSApplicationDelegate {
     lazy var detail = MeterPanel(detailView,name:"Codex Meter 详情")
     var timer: Timer?
     var lastHost: NSRect?
-    // Relative coordinates. nil uses the saved layout without Accessibility,
-    // [] means we're waiting for usable controls from this window.
-    private var cachedControls: [CGRect]?
+    // Keep the tab edges and other controls from the same AX snapshot.
+    // A move or resize invalidates the whole snapshot.
+    private var cachedToolbar: ToolbarGeometry?
+    private var summary = SummaryPanel()
     private var rightPanelOpen: Bool?
     private var savedPanelOpen: Bool?
+    private var savedFullPreview = false
+    private var previewLeft: CGFloat?
     private var panelSizing = PanelSizing()
     private func panelWidth(_ frame: CGRect) -> CGFloat {
-        panelSizing.width(in:frame, now:ProcessInfo.processInfo.systemUptime)
+        panelSizing.width(in:frame, now:ProcessInfo.processInfo.systemUptime, previewLeft:previewLeft)
     }
     private var panelSwitch = PanelSwitch()
     private var pressedToggle = false
@@ -74,9 +90,10 @@ final class Controller: NSObject, NSApplicationDelegate {
     private var settleUntil: TimeInterval = 0
     private var lastTitle = ""
     private var routeTitle: String?
-    private var titleChangedAt = Date.distantPast
+    private var headerChangedAt = Date.distantPast
     private let menuDetails = NSPopover()
     private var measuring = false
+    private var headerBlocked = false
     private var measuredAt = Date.distantPast
     private var layoutGeneration = 0
 
@@ -84,10 +101,11 @@ final class Controller: NSObject, NSApplicationDelegate {
         let generic = ["", "New chat", "新聊天", "新对话"].contains(host.title)
         let title = generic ? routeTitle ?? "" : host.title
         if changed || title != lastTitle {
-            if title != lastTitle { titleChangedAt = Date() }
+            if title != lastTitle { headerChangedAt = Date() }
             lastTitle = title
             layoutGeneration += 1
-            cachedControls = AXIsProcessTrusted() ? [] : nil
+            summary = SummaryPanel()
+            cachedToolbar = .pending
             measuredAt = .distantPast
         }
         if !measuring && !panelSwitch.animating(at:ProcessInfo.processInfo.systemUptime)
@@ -101,20 +119,34 @@ final class Controller: NSObject, NSApplicationDelegate {
                     DispatchQueue.main.async {
                         self.measuring = false
                         guard generation == self.layoutGeneration else { return }
-                        self.panelSizing.observe(geometry?.panel)
-                        self.cachedControls = (geometry?.controls ?? []).map { $0.offsetBy(dx:-host.frame.minX,dy:0) }
+                        guard let geometry else {
+                            if self.cachedToolbar?.preview.exitStart != nil {
+                                self.cachedToolbar = .pending
+                                self.tick()
+                            }
+                            return
+                        }
+                        self.headerBlocked = geometry.blocked
+                        self.panelSizing.observe(geometry.panel)
+                        self.summary = geometry.summary
+                        self.cachedToolbar = geometry
                         self.tick()
                     }
                 }
             } else {
                 panelSizing.header = nil
-                cachedControls = nil
+                summary = SummaryPanel()
+                headerBlocked = false
+                cachedToolbar = nil
             }
         }
-        let controls = cachedControls?.map { $0.offsetBy(dx:host.frame.minX,dy:0) }
-        let layout = TitlebarSpace(frame:host.frame, controls:controls, title:title, rightPanelOpen:rightPanelOpen,
+        let full = panelSizing.hideForPreview(in:host.frame,left:previewLeft,saved:savedFullPreview,
+                                              now:ProcessInfo.processInfo.systemUptime)
+        let layout = TitlebarSpace(frame:host.frame, controls:cachedToolbar?.controls, title:title, rightPanelOpen:rightPanelOpen,
                                    panelWidth:panelWidth(host.frame), sidebarWidth:panelSizing.sidebarWidth,
-                                   confirmedClosed:panelSizing.header == .closed)
+                                   confirmedClosed:panelSizing.header == .closed, summary:summary,
+                                   fullPreview:full,preview:cachedToolbar?.preview ?? PreviewRow(),
+                                   screens:NSScreen.screens.map { $0.frame })
         if m.measured != layout.measured { m.measured = layout.measured }
         return layout
     }
@@ -167,11 +199,15 @@ final class Controller: NSObject, NSApplicationDelegate {
                 if self.drag.tracking && !self.drag.moving { self.dragGesture() }
             case .leftMouseUp:
                 if self.drag.tracking { self.endGesture() }
-                else { self.checkReplyClick(at:NSEvent.mouseLocation) }
+                else { self.checkContentClick(at:NSEvent.mouseLocation) }
             default: self.hide()
             }
         }
         m.refresh()
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self,selector:#selector(workspaceChanged),name:NSWorkspace.didActivateApplicationNotification,object:nil)
+        workspace.addObserver(self,selector:#selector(workspaceChanged),name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(workspaceChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         timer = Timer.scheduledTimer(withTimeInterval:0.16,repeats:true) { [weak self] _ in self?.tick() }
         if diagnostic {
             focusHost()
@@ -183,6 +219,17 @@ final class Controller: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+    }
+    // A floating panel can outlive its desktop. Hide it before the next
+    // polling tick and invalidate any pending read in the old coordinates.
+    @objc private func workspaceChanged(_ notification: Notification) {
+        if bar.isVisible { bar.orderOut(nil) }
+        hide()
+        layoutGeneration += 1
+        cachedToolbar = .pending
+        measuredAt = .distantPast
+        routeReadAt = .distantPast
+        DispatchQueue.main.async { [weak self] in self?.tick() }
     }
     @objc func showMenuDetails() {
         guard let anchor = status.button else { return }
@@ -200,10 +247,16 @@ final class Controller: NSObject, NSApplicationDelegate {
     func hide() {
         if m.open { m.open = false; detail.orderOut(nil) }
     }
+    private func isFullPreview(_ frame: CGRect) -> Bool {
+        cachedToolbar?.preview.exitStart != nil ||
+            panelSizing.fullPreview(in:frame,left:previewLeft,saved:savedFullPreview)
+    }
+
     func beginGesture(at point: CGPoint) {
         guard let frame = lastHost else { return }
-        pressedToggle = PanelSwitch.hit(point, in:frame)
-        let divider = rightPanelOpen == true ? frame.maxX - panelWidth(frame) : nil
+        // The full-view exit button covers the normal sidebar toggle.
+        pressedToggle = !isFullPreview(frame) && PanelSwitch.hit(point, in:frame)
+        let divider = rightPanelOpen == true ? frame.maxX - panelWidth(frame) : summary.width.map { frame.maxX - $0 }
         drag.begin(at:point, in:frame, dividerX:divider)
         guard drag.tracking else { return }
         // System window drags may not forward any intermediate drag events.
@@ -244,8 +297,13 @@ final class Controller: NSObject, NSApplicationDelegate {
         let clickedToggle = pressedToggle
         pressedToggle = false
         if moved, let offset = dividerOffset, let frame = lastHost {
-            panelSizing.dropped(at:frame.maxX - point.x + offset, now:ProcessInfo.processInfo.systemUptime)
+            let width = frame.maxX - point.x + offset
             refreshPanel()
+            if rightPanelOpen == true {
+                panelSizing.dropped(at:width, now:ProcessInfo.processInfo.systemUptime)
+            } else {
+                summary.dropped(at:width)
+            }
         }
         if let frame = lastHost, clickedToggle, PanelSwitch.hit(point, in:frame) {
             panelSwitch.toggle(current:rightPanelOpen, now:ProcessInfo.processInfo.systemUptime)
@@ -253,8 +311,12 @@ final class Controller: NSObject, NSApplicationDelegate {
             tick()
             return
         }
-        if !moved, let frame = lastHost, point.x >= frame.maxX-panelWidth(frame)-70, point.y >= frame.maxY-48 {
+        if !moved, let frame = lastHost, point.y >= frame.maxY-48,
+           isFullPreview(frame) || point.x >= frame.maxX-panelWidth(frame)-70 {
             // A tab action (e.g. closing the last tab) may also change the layout.
+            if isFullPreview(frame) || (rightPanelOpen == true && abs(point.x-(frame.maxX-58)) <= 16) {
+                settleUntil = ProcessInfo.processInfo.systemUptime + PanelSwitch.animation
+            }
             refreshPanel()
         }
         guard moved else { tick(); return }
@@ -263,13 +325,12 @@ final class Controller: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.065) { [weak self] in self?.tick() }
     }
 
-    // File links in answers bypass the title bar toggle. Schedule a fresh
-    // read on release, without hiding the bar on ordinary text selections.
-    private func checkReplyClick(at point: CGPoint) {
+    // Sidebar navigation can restore Summary without opening a file tab.
+    // Discard the previous chat's buttons, but keep them during text selection.
+    private func checkContentClick(at point: CGPoint) {
         guard let frame = lastHost, frame.contains(point),
-              point.x >= frame.minX + panelSizing.sidebarWidth,
               point.y < frame.maxY - 48 else { return }
-        refreshPanel(keepControls:true)
+        refreshPanel(keepControls:point.x >= frame.minX + panelSizing.sidebarWidth)
         routeReadAt = .distantPast
         tick()
     }
@@ -278,7 +339,11 @@ final class Controller: NSObject, NSApplicationDelegate {
         // Discard any AX result that was captured before this click.
         panelRevision += 1
         layoutGeneration += 1
-        if !keepControls { cachedControls = AXIsProcessTrusted() ? [] : nil }
+        if !keepControls {
+            cachedToolbar = .pending
+            if cachedToolbar != nil { headerChangedAt = Date() }
+            summary = SummaryPanel()
+        }
         measuredAt = .distantPast
         let revision = panelRevision
         // Recheck after the animation, the normal save, and a missed click.
@@ -299,11 +364,14 @@ final class Controller: NSObject, NSApplicationDelegate {
             routeReadAt = .distantPast
             if lastHost != nil {
                 layoutGeneration += 1
-                cachedControls = nil
+                cachedToolbar = nil
                 measuredAt = .distantPast
                 panelRevision += 1
                 panelSwitch = PanelSwitch()
                 panelSizing = PanelSizing()
+                previewLeft = nil
+                savedFullPreview = false
+                headerBlocked = false
             }
             lastHost = nil
             hide()
@@ -325,12 +393,15 @@ final class Controller: NSObject, NSApplicationDelegate {
         }
         let previousPanel = rightPanelOpen
         let previousWidth = panelWidth(f)
+        var previewChanged = previewLeft != host.previewLeft
+        previewLeft = host.previewLeft
         var routeChanged = false
-        if changed || host.title != m.windowTitle || Date().timeIntervalSince(routeReadAt) > 0.28 {
+        if changed || previewChanged || host.title != m.windowTitle || Date().timeIntervalSince(routeReadAt) > 0.28 {
             routeReadAt = Date()
             let route = router.read()
             routeChanged = route?.id != m.routeID
             if changed || (route != nil && routeChanged) {
+                if AXIsProcessTrusted() { headerChangedAt = Date() }
                 panelRevision += 1
                 panelSwitch = PanelSwitch()
                 panelSizing = PanelSizing()
@@ -338,24 +409,32 @@ final class Controller: NSObject, NSApplicationDelegate {
             m.navigate(title:host.title,route:route?.id,windowChanged:changed)
             routeTitle = route?.headerTitle
             savedPanelOpen = route?.rightPanelOpen
+            let full = route?.fullPreview ?? false
+            if savedFullPreview != full { previewChanged = true }
+            savedFullPreview = full
+            if previewChanged { panelSizing.header = nil }
             if let route {
                 panelSizing.update(fraction:route.panelFraction, sidebarWidth:route.sidebarWidth)
             }
             recovery.observe(route:route?.id, open:savedPanelOpen, width:panelWidth(f), now:ProcessInfo.processInfo.systemUptime)
         }
         let resolved = panelSwitch.resolve(saved:savedPanelOpen, now:ProcessInfo.processInfo.systemUptime)
-        rightPanelOpen = panelSizing.isOpen(saved:resolved)
+        rightPanelOpen = previewLeft != nil ? true : panelSizing.isOpen(saved:resolved)
         if !m.pinned.isEmpty && m.data.loaded && m.data.samples[m.pinned] == nil { m.pinned = "" }
         if Date().timeIntervalSince(lastData) > 2 { lastData = Date(); m.refresh() }
-        let invalidate = changed || moved || routeChanged || previousPanel != rightPanelOpen || previousWidth != panelWidth(f)
+        let invalidate = changed || moved || routeChanged || previewChanged || previousPanel != rightPanelOpen || previousWidth != panelWidth(f)
         let layout = toolbarSpace(host, changed:invalidate)
         let appearance = m.dark ? NSAppearance(named:.darkAqua) : nil
         if bar.appearance != appearance { bar.appearance = appearance; detail.appearance = appearance }
         // The generated name can reach SQLite before the prompt leaves
         // the screen. Allow a fresh measurement before expanding the bar.
         let pendingTitle = (m.routeID != nil || !host.title.isEmpty) && lastTitle.isEmpty && !layout.hasTitle
-        let updatingTitle = !layout.hasTitle && Date().timeIntervalSince(titleChangedAt) < PanelSwitch.animation
-        guard recovery.ready, !pendingTitle, !updatingTitle, let (view,rect) = bars.fitting(layout,offset:m.offset) else {
+        // Also wait on a sidebar switch between chats with identical titles.
+        let updatingHeader = !layout.hasTitle && Date().timeIntervalSince(headerChangedAt) < PanelSwitch.animation
+        // A freshly opened full view can still have the saved split width.
+        let awaitingPane = rightPanelOpen == true && cachedToolbar?.controls.isEmpty == true
+        guard recovery.ready, !headerBlocked, !pendingTitle, !updatingHeader, !awaitingPane,
+              let (view,rect) = bars.fitting(layout,offset:m.offset) else {
             if bar.isVisible { bar.orderOut(nil) }
             hide()
             return
@@ -363,9 +442,12 @@ final class Controller: NSObject, NSApplicationDelegate {
         if bar.contentView !== view { bar.contentView = view }
         bar.place(rect)
         if m.open {
-            let size = detailView.fittingSize
-            let dx = max(f.minX+8,min(rect.maxX-size.width,f.maxX-size.width-8))
-            detail.place(NSRect(x:round(dx),y:rect.minY-7-ceil(size.height),width:ceil(size.width),height:ceil(size.height)))
+            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(rect) }),
+                  let card = layout.detailFrame(strip:rect,size:detailView.fittingSize,visible:screen.visibleFrame) else {
+                hide()
+                return
+            }
+            detail.place(card)
         }
     }
 }

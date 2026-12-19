@@ -47,6 +47,39 @@ import SwiftUI
         panel.observe(.closed)
         precondition(previewBar()?.0.rootView.style == .full && previewBar()?.1.maxX == 1176)
         print("Reply preview: speed retained, full strip restored",box.minX,box.maxX)
+        // The summary can move Share without changing the file tab state.
+        let host = CGRect(x:85,y:59,width:1425,height:873)
+        // Measured full HTML preview. Add and close tabs in the same window.
+        for edge: CGFloat in [740,980,1220,1280,980,740] {
+            let tab = CGRect(x:host.minX+edge-268,y:68,width:238,height:28)
+            let plus = CGRect(x:host.minX+edge-28,y:68,width:28,height:28)
+            let exit = CGRect(x:host.minX+1301,y:68,width:116,height:28)
+            var row = PreviewRow()
+            row.observe(exit,role:"AXCheckBox",in:host)
+            row.observe(tab,role:"AXRadioButton",in:host)
+            row.observe(plus,role:"AXButton",in:host)
+            let layout = TitlebarSpace(frame:host,controls:[tab,plus,exit],title:longText,
+                                       rightPanelOpen:true,fullPreview:true,preview:row)
+            let fit = bars.fitting(layout,offset:0)
+            if edge == 1280 { precondition(fit == nil); continue }
+            guard let (view,r) = fit else { fatalError("missing full preview strip") }
+            precondition(r.minX >= plus.maxX+6 && r.maxX == exit.minX-6 && r.minY == host.maxY-36)
+            if edge <= 980 { precondition(view.rootView.style.showsSpeed) }
+            if edge == 740 { precondition(view.rootView.style == .full) }
+            print("Full preview",edge,view.rootView.style,r.minX-host.minX,r.maxX-host.minX)
+        }
+        let nativeTitle = CGRect(x:333,y:59,width:164,height:28)
+        var summary = SummaryPanel()
+        for width: CGFloat in [300,448,600,260,0,300] {
+            if width > 0 { summary.dropped(at:width) } else { summary.pressed = false }
+            let layout = TitlebarSpace(frame:host,controls:[nativeTitle],rightPanelOpen:false,
+                                       confirmedClosed:true,summary:summary)
+            guard let (view,r) = bars.fitting(layout,offset:0) else { fatalError("missing summary strip") }
+            precondition(r.maxX == host.maxX - (width > 0 ? width+40 : 114))
+            precondition(view.rootView.style.showsSpeed)
+            if width <= 448 { precondition(view.rootView.style == .full) }
+        }
+        print("Summary keeps speed across resize, close and reopen")
         // Actual geometry of a 1269 pt window, with 438 pt usable after clearance.
         func choose(_ width: CGFloat) -> MeterBar.Style? {
             let frame = CGRect(x:0,y:0,width:831+width,height:805)

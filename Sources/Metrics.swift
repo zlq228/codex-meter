@@ -228,7 +228,7 @@ final class Scanner {
 // is usable without a window title. Never guess by log modification time.
 struct DesktopRoute {
     var root: URL = home
-    func read() -> (id: String, rightPanelOpen: Bool?, panelFraction: Double, sidebarWidth: Double, headerTitle: String?)? {
+    func read() -> (id: String, rightPanelOpen: Bool?, panelFraction: Double, sidebarWidth: Double, headerTitle: String?, fullPreview: Bool)? {
         var db: OpaquePointer?, stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt); sqlite3_close(db) }
         let path = root.appendingPathComponent(".codex-global-state.sqlite").path
@@ -251,9 +251,10 @@ struct DesktopRoute {
               route.hasPrefix("/local/") else { return nil }
         let id = String(route.dropFirst(7).prefix(36))
         guard UUID(uuidString:id) != nil, let db else { return nil }
-        return (id.lowercased(), rightPanelOpen(db, thread:id.lowercased()),
+        let panel = panelState(db, thread:id.lowercased())
+        return (id.lowercased(), panel?.open,
                 (0...1).contains(fraction) ? fraction : 0,
-                (1...2000).contains(sidebar) ? sidebar : 240, headerTitle(id.lowercased()))
+                (1...2000).contains(sidebar) ? sidebar : 240, headerTitle(id.lowercased()), panel?.fullPreview ?? false)
     }
 
     // A newly created thread has a provisional title before the first
@@ -272,28 +273,30 @@ struct DesktopRoute {
         }
     }
 
-    private func rightPanelOpen(_ db: OpaquePointer, thread: String) -> Bool? {
+    private func panelState(_ db: OpaquePointer, thread: String) -> (open: Bool, fullPreview: Bool)? {
         // Select only layout flags, not tab contents. Missing thread state
         // means the default closed panel. An unreadable record is unknown.
         let sql = """
             SELECT json_type(value,'$.topology.tabsHidden'),
-                   json_type(value,'$.topology.right.open')
+                   json_type(value,'$.topology.right.open'),
+                   json_type(value,'$.topology.rightPanelFullWidth')='true'
+                     OR json_extract(value,'$.topology.focusArea')='right-panel'
             FROM settings WHERE scope='atom' AND key=?1
             """
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return nil }
-        return ("thread-tab-routes-v1:" + thread).withCString { key -> Bool? in
+        return ("thread-tab-routes-v1:" + thread).withCString { key -> (Bool, Bool)? in
             guard sqlite3_bind_text(stmt,1,key,-1,nil) == SQLITE_OK else { return nil }
             defer { sqlite3_clear_bindings(stmt) }
             switch sqlite3_step(stmt) {
-            case SQLITE_DONE: return false
+            case SQLITE_DONE: return (false,false)
             case SQLITE_ROW:
                 let hidden = sqlite3_column_text(stmt,0).map { String(cString:$0) }
                 let open = sqlite3_column_text(stmt,1).map { String(cString:$0) }
-                if hidden == "true" { return false }
-                if open == "true" { return true }
-                return open == "false" ? false : nil
+                if hidden == "true" || open == "false" { return (false,false) }
+                if open == "true" { return (true,sqlite3_column_int(stmt,2) == 1) }
+                return nil
             default: return nil
             }
         }
