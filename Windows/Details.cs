@@ -12,6 +12,7 @@ namespace CodexMeter
     {
         void Details()
         {
+            if (!manual && !strip.IsVisible) { ClosePanel(); return; }
             var body = new StackPanel { Width = 380 };
             var header = new DockPanel();
             var close = ActionBox(Text(" × ", muted, 16), ClosePanel);
@@ -42,10 +43,21 @@ namespace CodexMeter
             panel.Content = card;
             var work = manual ? Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea :
                 Forms.Screen.FromPoint(new System.Drawing.Point((int)(strip.Left*scale),(int)(strip.Top*scale))).WorkingArea;
-            double right = manual ? work.Right/scale-12 : strip.Left + ((FrameworkElement)strip.Content).DesiredSize.Width;
-            double bottom = work.Bottom/scale - card.DesiredSize.Height - 10;
-            panel.Left = Math.Max(work.Left/scale, Math.Min(work.Right/scale, right) - card.DesiredSize.Width);
-            panel.Top = Math.Max(work.Top/scale, manual ? bottom : Math.Min(bottom, strip.Top+33));
+            if (manual)
+            {
+                panel.Left = Math.Max(work.Left/scale, work.Right/scale-12-card.DesiredSize.Width);
+                panel.Top = Math.Max(work.Top/scale, work.Bottom/scale-10-card.DesiredSize.Height);
+            }
+            else
+            {
+                var bar = ((FrameworkElement)strip.Content).DesiredSize;
+                var point = Titlebar.DetailPosition(strip.Left,strip.Top,strip.Left+Math.Ceiling(bar.Width),
+                    strip.Top+Math.Ceiling(bar.Height), Math.Ceiling(card.DesiredSize.Width), Math.Ceiling(card.DesiredSize.Height),
+                    work.Left/scale,work.Top/scale,work.Right/scale,work.Bottom/scale);
+                if (!point.HasValue) { ClosePanel(); return; }
+                panel.Left = point.Value.Left;
+                panel.Top = point.Value.Top;
+            }
             if (!panel.IsVisible) panel.Show();
         }
 
